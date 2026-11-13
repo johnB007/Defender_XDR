@@ -72,6 +72,99 @@ Native MDE indicator export schema. Recognized column names (case insensitive):
 
 `Hash.sample.csv` is included.
 
+## DoD MDE API alternative
+
+Use `Validate-HashIOCs-MDE.ps1` when the approved workflow must not call VirusTotal.
+This is a separate workstation script, not a Live Response script. The existing
+VT script is unchanged. No Excel installation or ImportExcel module is required.
+
+The script sends authenticated GET requests only to
+`https://api-gov.securitycenter.microsoft.us/api/files/{hash}`. It does not submit
+samples, modify indicators, or call the commercial MDE endpoint. Microsoft identity
+authentication still requires the approved government identity endpoints.
+
+Prerequisites:
+
+1. PowerShell 7 and the `Az.Accounts` module version 3 or later.
+2. Approved `File.Read.All` access for MDE in the DoD tenant, plus the required
+   user role permissions. Azure subscription access alone does not grant MDE access.
+3. An approved DoD execution host and storage location for the input and report.
+4. A CSV containing `Indicator Value`, with optional `Indicator Type`. SHA1 and
+   SHA256 are supported. MD5 and invalid rows are recorded without a request.
+
+Install `Az.Accounts` only from a repository approved for the execution host.
+Do not copy the corporate laptop package proxy configuration into the DoD host.
+The script never installs modules or changes authentication contexts.
+
+In the same PowerShell window, authenticate explicitly to the approved tenant:
+
+```powershell
+Import-Module Az.Accounts
+$tenantId = Read-Host 'Enter the approved DoD tenant ID'
+Connect-AzAccount -Environment AzureUSGovernment -Tenant $tenantId -Scope Process -SkipContextPopulation
+```
+
+Then run from the folder containing the script and CSV:
+
+```powershell
+.\Validate-HashIOCs-MDE.ps1 -InputPath '.\CustomTiIndicators.20261104.csv' -TenantId $tenantId
+```
+
+The script verifies the existing context matches both `AzureUSGovernment` and
+the supplied tenant before requests. It refreshes access tokens during the run
+and does not export them. The authentication library retains its own configured
+cache behavior. A permission failure stops the run. Do not grant
+new permissions just to bypass an error; use the approved access process.
+
+The output defaults to `<input name>.MDE-Validated.csv` beside the input.
+An optional `-OutputPath` selects another approved local path. Existing output is
+never overwritten. Each completed row is appended immediately. To resume:
+
+```powershell
+.\Validate-HashIOCs-MDE.ps1 -InputPath '.\CustomTiIndicators.20261104.csv' -TenantId $tenantId -Resume
+```
+
+Resume requires the same input file bytes, tenant, and output schema. It skips
+all recorded rows, including failed rows. To retry failures, create a separate
+input CSV using the affected hash values and a fresh output path. An interrupted
+or edited report must be checked before reuse; a malformed report is rejected.
+Do not run two processes against the same report. A CSV export does not prove
+compliance with an IL5 boundary; the execution host, storage, identity, network,
+and applicable service agreement remain part of the approval.
+
+Requests, including retries, are spaced by at least 2.5 seconds, giving at most
+about 1,440 requests per hour. This leaves some headroom under the documented
+100 calls per minute and 1,500 calls per hour limits. Other callers can share
+the service allowance. HTTP 429 and server errors receive up to five retries,
+respecting `Retry-After`. For 5,716 valid rows, allow about four hours plus retries.
+
+| Output | Meaning |
+|---|---|
+| `LookupStatus = Found` | A file record was returned, not necessarily a malware verdict. |
+| `DeterminationType`, `ThreatName` | Microsoft's file determination and detection name, when supplied. |
+| `LookupStatus = NotFound` | HTTP 404. Unknown, not clean or safe to remove. |
+| `Unsupported`, `InvalidInput` | No API request was sent for that row. |
+| Other lookup statuses | A request failed. Review `HttpStatus` and `Error`. |
+| `InputRow`, `InputFileSha256`, `TenantId`, `ApiBaseUri`, `QueriedAtUtc` | Input identity, target, and audit fields for resume and review. |
+
+Other fields include prevalence, observation times, file size, PE status, signer,
+and certificate validity. Missing fields remain empty, not negative verdicts.
+Text beginning with a spreadsheet formula marker is prefixed with an apostrophe
+in the CSV report. The report does not contain the VT ratio or vendor results.
+
+Neither a Microsoft file determination nor a VT verdict proves that every
+endpoint will block a file after its custom indicator is removed. Do not remove
+active investigation indicators based solely on either report.
+
+References: [Get file information API](https://learn.microsoft.com/defender-endpoint/api/get-file-information),
+[government API endpoints](https://learn.microsoft.com/defender-endpoint/gov#api).
+
+Local synthetic checks require no modules, authentication, or network access:
+
+```powershell
+.\Tests\Test-ValidateHashIOCsMDE.ps1
+```
+
 ## Output columns
 
 | Column | Source |

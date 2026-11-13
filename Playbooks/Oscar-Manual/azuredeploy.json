@@ -1,0 +1,543 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "Location": {
+      "type": "string",
+      "defaultValue": "eastus"
+    },
+    "WorkflowPrefix": {
+      "type": "string",
+      "defaultValue": "Oscar-Manual"
+    },
+    "TenantId": {
+      "type": "string"
+    },
+    "OperatorObjectId": {
+      "type": "string"
+    },
+    "Audience": {
+      "type": "string",
+      "defaultValue": "https://management.core.windows.net/"
+    },
+    "StorageAccount": {
+      "type": "string"
+    },
+    "MachineId": {
+      "type": "string"
+    },
+    "DeviceName": {
+      "type": "string"
+    },
+    "EvidenceJobId": {
+      "type": "string"
+    },
+    "XdrIncidentId": {
+      "type": "string"
+    },
+    "XdrAlertId": {
+      "type": "string"
+    },
+    "SentinelIncidentArmId": {
+      "type": "string"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[concat(parameters('WorkflowPrefix'), '-Alert')]",
+      "location": "[parameters('Location')]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "properties": {
+        "state": "Disabled",
+        "accessControl": {
+          "triggers": {
+            "sasAuthenticationPolicy": {
+              "state": "Disabled"
+            },
+            "openAuthenticationPolicies": {
+              "policies": {
+                "ApprovedOperator": {
+                  "type": "AAD",
+                  "claims": [
+                    {
+                      "name": "iss",
+                      "value": "[concat('https://sts.windows.net/', parameters('TenantId'), '/')]"
+                    },
+                    {
+                      "name": "aud",
+                      "value": "[parameters('Audience')]"
+                    },
+                    {
+                      "name": "oid",
+                      "value": "[parameters('OperatorObjectId')]"
+                    },
+                    {
+                      "name": "tid",
+                      "value": "[parameters('TenantId')]"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "parameters": {
+          "StorageAccount": {
+            "value": "[parameters('StorageAccount')]"
+          },
+          "MachineId": {
+            "value": "[parameters('MachineId')]"
+          },
+          "DeviceName": {
+            "value": "[parameters('DeviceName')]"
+          },
+          "EvidenceJobId": {
+            "value": "[parameters('EvidenceJobId')]"
+          },
+          "XdrIncidentId": {
+            "value": "[parameters('XdrIncidentId')]"
+          },
+          "XdrAlertId": {
+            "value": "[parameters('XdrAlertId')]"
+          },
+          "SentinelIncidentArmId": {
+            "value": "[parameters('SentinelIncidentArmId')]"
+          }
+        },
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "StorageAccount": {
+              "type": "String"
+            },
+            "MachineId": {
+              "type": "String"
+            },
+            "DeviceName": {
+              "type": "String"
+            },
+            "EvidenceJobId": {
+              "type": "String"
+            },
+            "XdrIncidentId": {
+              "type": "String"
+            },
+            "XdrAlertId": {
+              "type": "String"
+            },
+            "SentinelIncidentArmId": {
+              "type": "String"
+            }
+          },
+          "triggers": {
+            "Manual": {
+              "type": "Request",
+              "kind": "Http",
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "inputs",
+                    "outputs"
+                  ]
+                }
+              },
+              "inputs": {
+                "method": "POST",
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "requestId"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 36,
+                      "maxLength": 36
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "actions": {
+            "Validate_Request": {
+              "type": "ParseJson",
+              "runAfter": {},
+              "inputs": {
+                "content": "@triggerBody()",
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "requestId"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 36,
+                      "maxLength": 36
+                    }
+                  }
+                }
+              }
+            },
+            "Invalid_Request": {
+              "type": "Response",
+              "kind": "Http",
+              "runAfter": {
+                "Validate_Request": [
+                  "Failed",
+                  "TimedOut"
+                ]
+              },
+              "inputs": {
+                "statusCode": 400,
+                "body": {
+                  "state": "InvalidRequest"
+                }
+              }
+            },
+            "Put_Request": {
+              "type": "Http",
+              "runAfter": {
+                "Validate_Request": [
+                  "Succeeded"
+                ]
+              },
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "inputs",
+                    "outputs"
+                  ]
+                }
+              },
+              "inputs": {
+                "method": "PUT",
+                "uri": "@concat('https://', parameters('StorageAccount'), '.blob.core.windows.net/oscar-requests/requests/manual-alert-', uriComponent(triggerBody()?['requestId']), '.json')",
+                "headers": {
+                  "x-ms-version": "2023-11-03",
+                  "x-ms-blob-type": "BlockBlob",
+                  "Content-Type": "application/json",
+                  "If-None-Match": "*"
+                },
+                "authentication": {
+                  "type": "ManagedServiceIdentity",
+                  "audience": "https://storage.azure.com/"
+                },
+                "retryPolicy": {
+                  "type": "none"
+                },
+                "body": {
+                  "schemaVersion": 1,
+                  "requestId": "@concat('logicapp:alert:', triggerBody()?['requestId'])",
+                  "source": "alert",
+                  "device": {
+                    "machineId": "@parameters('MachineId')",
+                    "name": "@parameters('DeviceName')"
+                  },
+                  "xdr": {
+                    "incidentId": "@parameters('XdrIncidentId')",
+                    "alertId": "@parameters('XdrAlertId')",
+                    "sentinelIncidentArmId": "@parameters('SentinelIncidentArmId')"
+                  },
+                  "mode": "adopt",
+                  "evidenceJobId": "@parameters('EvidenceJobId')",
+                  "smoke": true
+                }
+              }
+            },
+            "Queued_Not_Completed": {
+              "type": "Response",
+              "kind": "Http",
+              "runAfter": {
+                "Put_Request": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "statusCode": 202,
+                "body": {
+                  "state": "QueuedNotCompleted",
+                  "requestId": "@concat('logicapp:alert:', triggerBody()?['requestId'])",
+                  "source": "alert",
+                  "collectionDispatched": false
+                }
+              }
+            },
+            "Admission_Failed": {
+              "type": "Response",
+              "kind": "Http",
+              "runAfter": {
+                "Put_Request": [
+                  "Failed",
+                  "TimedOut"
+                ]
+              },
+              "inputs": {
+                "statusCode": 409,
+                "body": {
+                  "state": "AdmissionFailed",
+                  "message": "Request not admitted. Inspect the protected run history. Do not retry an uncertain request with a new ID."
+                }
+              }
+            }
+          },
+          "outputs": {}
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[concat(parameters('WorkflowPrefix'), '-Device')]",
+      "location": "[parameters('Location')]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "properties": {
+        "state": "Disabled",
+        "accessControl": {
+          "triggers": {
+            "sasAuthenticationPolicy": {
+              "state": "Disabled"
+            },
+            "openAuthenticationPolicies": {
+              "policies": {
+                "ApprovedOperator": {
+                  "type": "AAD",
+                  "claims": [
+                    {
+                      "name": "iss",
+                      "value": "[concat('https://sts.windows.net/', parameters('TenantId'), '/')]"
+                    },
+                    {
+                      "name": "aud",
+                      "value": "[parameters('Audience')]"
+                    },
+                    {
+                      "name": "oid",
+                      "value": "[parameters('OperatorObjectId')]"
+                    },
+                    {
+                      "name": "tid",
+                      "value": "[parameters('TenantId')]"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "parameters": {
+          "StorageAccount": {
+            "value": "[parameters('StorageAccount')]"
+          },
+          "MachineId": {
+            "value": "[parameters('MachineId')]"
+          },
+          "DeviceName": {
+            "value": "[parameters('DeviceName')]"
+          },
+          "EvidenceJobId": {
+            "value": "[parameters('EvidenceJobId')]"
+          },
+          "XdrIncidentId": {
+            "value": "[parameters('XdrIncidentId')]"
+          },
+          "XdrAlertId": {
+            "value": "[parameters('XdrAlertId')]"
+          },
+          "SentinelIncidentArmId": {
+            "value": "[parameters('SentinelIncidentArmId')]"
+          }
+        },
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "StorageAccount": {
+              "type": "String"
+            },
+            "MachineId": {
+              "type": "String"
+            },
+            "DeviceName": {
+              "type": "String"
+            },
+            "EvidenceJobId": {
+              "type": "String"
+            },
+            "XdrIncidentId": {
+              "type": "String"
+            },
+            "XdrAlertId": {
+              "type": "String"
+            },
+            "SentinelIncidentArmId": {
+              "type": "String"
+            }
+          },
+          "triggers": {
+            "Manual": {
+              "type": "Request",
+              "kind": "Http",
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "inputs",
+                    "outputs"
+                  ]
+                }
+              },
+              "inputs": {
+                "method": "POST",
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "requestId"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 36,
+                      "maxLength": 36
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "actions": {
+            "Validate_Request": {
+              "type": "ParseJson",
+              "runAfter": {},
+              "inputs": {
+                "content": "@triggerBody()",
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "requestId"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 36,
+                      "maxLength": 36
+                    }
+                  }
+                }
+              }
+            },
+            "Invalid_Request": {
+              "type": "Response",
+              "kind": "Http",
+              "runAfter": {
+                "Validate_Request": [
+                  "Failed",
+                  "TimedOut"
+                ]
+              },
+              "inputs": {
+                "statusCode": 400,
+                "body": {
+                  "state": "InvalidRequest"
+                }
+              }
+            },
+            "Put_Request": {
+              "type": "Http",
+              "runAfter": {
+                "Validate_Request": [
+                  "Succeeded"
+                ]
+              },
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "inputs",
+                    "outputs"
+                  ]
+                }
+              },
+              "inputs": {
+                "method": "PUT",
+                "uri": "@concat('https://', parameters('StorageAccount'), '.blob.core.windows.net/oscar-requests/requests/manual-device-', uriComponent(triggerBody()?['requestId']), '.json')",
+                "headers": {
+                  "x-ms-version": "2023-11-03",
+                  "x-ms-blob-type": "BlockBlob",
+                  "Content-Type": "application/json",
+                  "If-None-Match": "*"
+                },
+                "authentication": {
+                  "type": "ManagedServiceIdentity",
+                  "audience": "https://storage.azure.com/"
+                },
+                "retryPolicy": {
+                  "type": "none"
+                },
+                "body": {
+                  "schemaVersion": 1,
+                  "requestId": "@concat('logicapp:device:', triggerBody()?['requestId'])",
+                  "source": "device",
+                  "device": {
+                    "machineId": "@parameters('MachineId')",
+                    "name": "@parameters('DeviceName')"
+                  },
+                  "xdr": {},
+                  "mode": "adopt",
+                  "evidenceJobId": "@parameters('EvidenceJobId')",
+                  "smoke": true
+                }
+              }
+            },
+            "Queued_Not_Completed": {
+              "type": "Response",
+              "kind": "Http",
+              "runAfter": {
+                "Put_Request": [
+                  "Succeeded"
+                ]
+              },
+              "inputs": {
+                "statusCode": 202,
+                "body": {
+                  "state": "QueuedNotCompleted",
+                  "requestId": "@concat('logicapp:device:', triggerBody()?['requestId'])",
+                  "source": "device",
+                  "collectionDispatched": false
+                }
+              }
+            },
+            "Admission_Failed": {
+              "type": "Response",
+              "kind": "Http",
+              "runAfter": {
+                "Put_Request": [
+                  "Failed",
+                  "TimedOut"
+                ]
+              },
+              "inputs": {
+                "statusCode": 409,
+                "body": {
+                  "state": "AdmissionFailed",
+                  "message": "Request not admitted. Inspect the protected run history. Do not retry an uncertain request with a new ID."
+                }
+              }
+            }
+          },
+          "outputs": {}
+        }
+      }
+    }
+  ]
+}

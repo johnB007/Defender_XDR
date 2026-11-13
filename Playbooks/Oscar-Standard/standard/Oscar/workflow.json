@@ -1,0 +1,129 @@
+{
+  "kind": "Stateful",
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+      "functionBaseUrl": { "type": "String" },
+      "functionAudience": { "type": "String" }
+    },
+    "triggers": {
+      "Analyst_request": {
+        "type": "Request",
+        "kind": "Http",
+        "inputs": {
+          "method": "POST",
+          "schema": {
+            "type": "object",
+            "required": ["jobId", "machineId", "device"],
+            "additionalProperties": false,
+            "properties": {
+              "jobId": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "machineId": { "type": "string", "minLength": 40, "maxLength": 40 },
+              "device": { "type": "string", "minLength": 1, "maxLength": 253 }
+            }
+          }
+        },
+        "runtimeConfiguration": {
+          "secureData": { "properties": ["inputs", "outputs"] }
+        }
+      }
+    },
+    "actions": {
+      "Admit": {
+        "type": "Http",
+        "inputs": {
+          "method": "POST",
+          "uri": "@concat(parameters('functionBaseUrl'), '/api/jobs')",
+          "body": "@triggerBody()",
+          "authentication": {
+            "type": "ManagedServiceIdentity",
+            "audience": "@parameters('functionAudience')"
+          },
+          "retryPolicy": { "type": "none" }
+        },
+        "operationOptions": "DisableAsyncPattern",
+        "runtimeConfiguration": {
+          "secureData": { "properties": ["inputs", "outputs"] }
+        },
+        "runAfter": {}
+      },
+      "Accepted": {
+        "type": "Response",
+        "kind": "Http",
+        "inputs": {
+          "statusCode": 202,
+          "body": {
+            "jobKey": "@body('Admit')?['jobKey']",
+            "state": "Accepted",
+            "message": "Existing evidence monitoring only. No collector dispatch."
+          }
+        },
+        "runAfter": { "Admit": ["Succeeded"] }
+      },
+      "Poll": {
+        "type": "Until",
+        "expression": "@contains(createArray('Completed', 'Failed', 'Uncertain', 'AwaitingNotificationConfiguration'), body('Status')?['state'])",
+        "limit": { "count": 400, "timeout": "PT7H" },
+        "actions": {
+          "Wait": {
+            "type": "Wait",
+            "inputs": { "interval": { "count": 60, "unit": "Second" } },
+            "runAfter": {}
+          },
+          "Status": {
+            "type": "Http",
+            "inputs": {
+              "method": "GET",
+              "uri": "@concat(parameters('functionBaseUrl'), '/api/jobs/', body('Admit')?['jobKey'])",
+              "authentication": {
+                "type": "ManagedServiceIdentity",
+                "audience": "@parameters('functionAudience')"
+              },
+              "retryPolicy": { "type": "fixed", "count": 3, "interval": "PT15S" }
+            },
+            "runtimeConfiguration": {
+              "secureData": { "properties": ["inputs", "outputs"] }
+            },
+            "runAfter": { "Wait": ["Succeeded"] }
+          }
+        },
+        "runAfter": { "Accepted": ["Succeeded"] }
+      },
+      "Verification_gate": {
+        "type": "If",
+        "expression": "@and(equals(body('Status')?['state'], 'Completed'), equals(body('Status')?['verified'], true), equals(length(body('Status')?['receipts']), 2))",
+        "actions": {
+          "Review_boundary": {
+            "type": "Compose",
+            "inputs": {
+              "state": "Completed",
+              "mail": "Sent Items readback verified. Recipient delivery requires independent transport evidence.",
+              "comments": "Configured case comments verified by readback.",
+              "archiveOpening": "Not verified",
+              "retention": "Migration blocked. Hold remains active. No deletion."
+            },
+            "runAfter": {}
+          }
+        },
+        "else": {
+          "actions": {
+            "Preserve": {
+              "type": "Terminate",
+              "inputs": {
+                "runStatus": "Failed",
+                "runError": {
+                  "code": "EvidenceNotVerified",
+                  "message": "Preserve all evidence and durable action outcomes. Reconcile before resubmission."
+                }
+              },
+              "runAfter": {}
+            }
+          }
+        },
+        "runAfter": { "Poll": ["Succeeded"] }
+      }
+    },
+    "outputs": {}
+  }
+}

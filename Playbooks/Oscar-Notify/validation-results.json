@@ -1,0 +1,45 @@
+{
+  "scope": "Commercial lab notification preparation only",
+  "localContractTests": {
+    "passed": 11,
+    "failed": 0
+  },
+  "providerValidation": {
+    "subscriptionId": "882d9ca8-f61e-4cc8-a081-dc01aab06b8a",
+    "resourceGroup": "SOC-Central",
+    "workflowName": "Oscar-Notify",
+    "workflowState": "Disabled",
+    "provisioningState": "Succeeded",
+    "error": null,
+    "existingConnectionOnly": true
+  },
+  "deploymentPreview": {
+    "status": "Succeeded",
+    "mode": "Incremental",
+    "changesExcludingIgnoredResources": [
+      {
+        "changeType": "Create",
+        "resourceId": "/subscriptions/882d9ca8-f61e-4cc8-a081-dc01aab06b8a/resourceGroups/SOC-Central/providers/Microsoft.Logic/workflows/Oscar-Notify"
+      }
+    ]
+  },
+  "deployed": true,
+  "deployedState": "Enabled",
+  "liveDefinitionMatchesTemplate": true,
+  "liveCallerControlsVerified": true,
+  "deploymentCorrections": [
+    "ParseJson secureData supports inputs only.",
+    "Response secureData supports inputs only.",
+    "Synchronous Response disallows Request concurrency control."
+  ],
+  "emailSent": false,
+  "connectorRuntimeVerified": false,
+  "emailDeliveryVerified": false,
+  "governmentAccepted": false,
+  "limitations": [
+    "Connector acceptance is not message delivery.",
+    "SendEmailV2 does not return a message ID.",
+    "The workstation must persist an attempt before dispatch and must not retry an uncertain POST.",
+    "The workflow has no persistent replay journal; repeated direct invocation can send duplicates."
+  ]
+}

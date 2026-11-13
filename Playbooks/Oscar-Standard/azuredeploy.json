@@ -1,0 +1,193 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "location": { "type": "string", "defaultValue": "[resourceGroup().location]" },
+    "standardName": { "type": "string", "defaultValue": "oscar-standard-review", "maxLength": 40 },
+    "functionName": { "type": "string", "defaultValue": "oscar-transfer-review", "maxLength": 40 },
+    "standardPlanId": {
+      "type": "string",
+      "metadata": { "description": "Existing Windows Workflow Standard WS1 or larger plan resource ID." }
+    },
+    "functionPlanId": {
+      "type": "string",
+      "metadata": { "description": "Existing Linux Elastic Premium EP1 or larger plan resource ID." }
+    },
+    "hostStorageKeyVaultReference": {
+      "type": "securestring",
+      "metadata": { "description": "Existing Key Vault reference for host and content storage connection. No raw secret in parameter files." }
+    },
+    "tenantId": { "type": "string" },
+    "authorityHost": {
+      "type": "string",
+      "defaultValue": "https://login.microsoftonline.com",
+      "allowedValues": ["https://login.microsoftonline.com", "https://login.microsoftonline.us"]
+    },
+    "standardAudienceClientId": { "type": "string" },
+    "functionAudienceClientId": { "type": "string" },
+    "analystClientApplicationIds": { "type": "array", "minLength": 1 },
+    "analystObjectIds": { "type": "array", "minLength": 1 },
+    "cloud": {
+      "type": "string",
+      "defaultValue": "AzureCloud",
+      "allowedValues": ["AzureCloud", "AzureUSGovernment", "AzureUSGovernmentDoD"]
+    },
+    "mdeEndpoint": { "type": "string", "defaultValue": "https://api.securitycenter.microsoft.com" },
+    "mdeScope": { "type": "string", "defaultValue": "https://api.securitycenter.microsoft.com/.default" },
+    "storageAudience": { "type": "string", "defaultValue": "https://storage.azure.com/" },
+    "blobEndpoint": { "type": "string" },
+    "queueEndpoint": { "type": "string" },
+    "hostBlobEndpoint": { "type": "string" },
+    "hostQueueEndpoint": { "type": "string" },
+    "hostTableEndpoint": { "type": "string" },
+    "mdeDownloadHosts": { "type": "array", "minLength": 1 },
+    "approvedMachines": { "type": "object" },
+    "functionBaseUrl": {
+      "type": "string",
+      "metadata": { "description": "Exact HTTPS origin of the Function app in the selected cloud. No trailing slash." }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Web/sites",
+      "apiVersion": "2023-12-01",
+      "name": "[parameters('standardName')]",
+      "location": "[parameters('location')]",
+      "kind": "functionapp,workflowapp",
+      "identity": { "type": "SystemAssigned" },
+      "properties": {
+        "serverFarmId": "[parameters('standardPlanId')]",
+        "httpsOnly": true,
+        "clientAffinityEnabled": false,
+        "siteConfig": {
+          "minTlsVersion": "1.2",
+          "ftpsState": "Disabled",
+          "alwaysOn": true,
+          "appSettings": [
+            { "name": "APP_KIND", "value": "workflowApp" },
+            { "name": "FUNCTIONS_EXTENSION_VERSION", "value": "~4" },
+            { "name": "FUNCTIONS_WORKER_RUNTIME", "value": "node" },
+            { "name": "AzureWebJobsStorage", "value": "[parameters('hostStorageKeyVaultReference')]" },
+            { "name": "WEBSITE_CONTENTAZUREFILECONNECTIONSTRING", "value": "[parameters('hostStorageKeyVaultReference')]" },
+            { "name": "WEBSITE_CONTENTSHARE", "value": "[parameters('standardName')]" },
+            { "name": "OSCAR_FUNCTION_BASE_URL", "value": "[parameters('functionBaseUrl')]" },
+            { "name": "OSCAR_FUNCTION_AUDIENCE", "value": "[concat('api://', parameters('functionAudienceClientId'))]" },
+            { "name": "Workflows.Oscar.FlowState", "value": "Disabled" }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites/config",
+      "apiVersion": "2023-12-01",
+      "name": "[concat(parameters('standardName'), '/authsettingsV2')]",
+      "dependsOn": ["[resourceId('Microsoft.Web/sites', parameters('standardName'))]"],
+      "properties": {
+        "platform": { "enabled": true },
+        "globalValidation": { "requireAuthentication": true, "unauthenticatedClientAction": "Return401" },
+        "httpSettings": { "requireHttps": true },
+        "identityProviders": {
+          "azureActiveDirectory": {
+            "enabled": true,
+            "registration": {
+              "clientId": "[parameters('standardAudienceClientId')]",
+              "openIdIssuer": "[concat(parameters('authorityHost'), '/', parameters('tenantId'), '/v2.0')]"
+            },
+            "validation": {
+              "allowedAudiences": ["[concat('api://', parameters('standardAudienceClientId'))]"],
+              "defaultAuthorizationPolicy": {
+                "allowedApplications": "[parameters('analystClientApplicationIds')]",
+                "allowedPrincipals": { "identities": "[parameters('analystObjectIds')]" }
+              }
+            }
+          }
+        },
+        "login": { "tokenStore": { "enabled": false } }
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites",
+      "apiVersion": "2023-12-01",
+      "name": "[parameters('functionName')]",
+      "location": "[parameters('location')]",
+      "kind": "functionapp,linux",
+      "identity": { "type": "SystemAssigned" },
+      "dependsOn": ["[resourceId('Microsoft.Web/sites', parameters('standardName'))]"],
+      "properties": {
+        "serverFarmId": "[parameters('functionPlanId')]",
+        "httpsOnly": true,
+        "clientAffinityEnabled": false,
+        "siteConfig": {
+          "linuxFxVersion": "Python|3.12",
+          "minTlsVersion": "1.2",
+          "ftpsState": "Disabled",
+          "alwaysOn": true,
+          "appSettings": [
+            { "name": "FUNCTIONS_WORKER_RUNTIME", "value": "python" },
+            { "name": "FUNCTIONS_EXTENSION_VERSION", "value": "~4" },
+            { "name": "AzureWebJobsStorage__blobServiceUri", "value": "[parameters('hostBlobEndpoint')]" },
+            { "name": "AzureWebJobsStorage__queueServiceUri", "value": "[parameters('hostQueueEndpoint')]" },
+            { "name": "AzureWebJobsStorage__tableServiceUri", "value": "[parameters('hostTableEndpoint')]" },
+            { "name": "AzureWebJobsStorage__credential", "value": "managedidentity" },
+            { "name": "WEBSITE_CONTENTAZUREFILECONNECTIONSTRING", "value": "[parameters('hostStorageKeyVaultReference')]" },
+            { "name": "WEBSITE_CONTENTSHARE", "value": "[parameters('functionName')]" },
+            { "name": "OscarQueue__queueServiceUri", "value": "[parameters('queueEndpoint')]" },
+            { "name": "OscarQueue__credential", "value": "managedidentity" },
+            { "name": "OSCAR_TENANT_ID", "value": "[parameters('tenantId')]" },
+            {
+              "name": "OSCAR_WORKFLOW_PRINCIPAL_ID",
+              "value": "[reference(resourceId('Microsoft.Web/sites', parameters('standardName')), '2023-12-01', 'Full').identity.principalId]"
+            },
+            { "name": "OSCAR_CLOUD", "value": "[parameters('cloud')]" },
+            { "name": "OSCAR_MDE_ENDPOINT", "value": "[parameters('mdeEndpoint')]" },
+            { "name": "OSCAR_MDE_SCOPE", "value": "[parameters('mdeScope')]" },
+            { "name": "OSCAR_COMPLETION_ENABLED", "value": "false" },
+            { "name": "OSCAR_CASE_TARGETS", "value": "{}" },
+            { "name": "OSCAR_STORAGE_AUDIENCE", "value": "[parameters('storageAudience')]" },
+            { "name": "OSCAR_BLOB_ENDPOINT", "value": "[parameters('blobEndpoint')]" },
+            { "name": "OSCAR_QUEUE_ENDPOINT", "value": "[parameters('queueEndpoint')]" },
+            { "name": "OSCAR_MDE_DOWNLOAD_HOSTS", "value": "[string(parameters('mdeDownloadHosts'))]" },
+            { "name": "OSCAR_APPROVED_MACHINES", "value": "[string(parameters('approvedMachines'))]" },
+            { "name": "AzureWebJobs.worker.Disabled", "value": "true" },
+            { "name": "AzureWebJobs.recovery.Disabled", "value": "true" }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites/config",
+      "apiVersion": "2023-12-01",
+      "name": "[concat(parameters('functionName'), '/authsettingsV2')]",
+      "dependsOn": ["[resourceId('Microsoft.Web/sites', parameters('functionName'))]"],
+      "properties": {
+        "platform": { "enabled": true },
+        "globalValidation": { "requireAuthentication": true, "unauthenticatedClientAction": "Return401" },
+        "httpSettings": { "requireHttps": true },
+        "identityProviders": {
+          "azureActiveDirectory": {
+            "enabled": true,
+            "registration": {
+              "clientId": "[parameters('functionAudienceClientId')]",
+              "openIdIssuer": "[concat(parameters('authorityHost'), '/', parameters('tenantId'), '/v2.0')]"
+            },
+            "validation": {
+              "allowedAudiences": ["[concat('api://', parameters('functionAudienceClientId'))]"],
+              "defaultAuthorizationPolicy": {
+                "allowedPrincipals": {
+                  "identities": ["[reference(resourceId('Microsoft.Web/sites', parameters('standardName')), '2023-12-01', 'Full').identity.principalId]"]
+                }
+              }
+            }
+          }
+        },
+        "login": { "tokenStore": { "enabled": false } }
+      }
+    }
+  ],
+  "outputs": {
+    "status": {
+      "type": "string",
+      "value": "Infrastructure scaffold only. Workflow and queue processing disabled. Code packaging, scoped permissions and runtime authentication tests remain required."
+    }
+  }
+}

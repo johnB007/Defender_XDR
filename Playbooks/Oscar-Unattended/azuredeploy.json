@@ -1,0 +1,1921 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "0.1.0.0",
+  "parameters": {
+    "WorkflowName": {
+      "type": "string",
+      "defaultValue": "Oscar-Unattended"
+    },
+    "Location": {
+      "type": "string",
+      "defaultValue": "eastus"
+    },
+    "OperatorObjectId": {
+      "type": "string"
+    },
+    "IdentityResourceId": {
+      "type": "string"
+    },
+    "StorageAccount": {
+      "type": "string"
+    },
+    "AdmissionContainer": {
+      "type": "string"
+    },
+    "MachineId": {
+      "type": "string"
+    },
+    "ExpectedComputerName": {
+      "type": "string"
+    },
+    "CollectorArguments": {
+      "type": "securestring",
+      "metadata": {
+        "description": "Reviewed collector trust, package, case and deadline arguments only. No Action, Mode, JobId, TemporaryTask or ExpectedComputerName overrides. No reusable package credential."
+      }
+    },
+    "IntegrationAccountResourceId": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "SourceBlobHosts": {
+      "type": "array",
+      "defaultValue": []
+    },
+    "CopyWorkflowUrl": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "CopyBlobEndpoint": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "CopyContainer": {
+      "type": "string",
+      "defaultValue": "oscar-direct-copy"
+    },
+    "MailConnectionResourceId": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "ApprovedRecipient": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "MailSenderVerified": {
+      "type": "bool",
+      "defaultValue": false
+    },
+    "MailEnabled": {
+      "type": "bool",
+      "defaultValue": false
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('WorkflowName')]",
+      "location": "[parameters('Location')]",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[parameters('IdentityResourceId')]": {}
+        }
+      },
+      "tags": {
+        "purpose": "Oscar local preparation only",
+        "completionBoundary": "Transfer and connector acceptance only. Independent hashes and mail delivery not audited."
+      },
+      "properties": {
+        "state": "Disabled",
+        "accessControl": {
+          "triggers": {
+            "sasAuthenticationPolicy": {
+              "state": "Disabled"
+            },
+            "openAuthenticationPolicies": {
+              "policies": {
+                "ApprovedOperator": {
+                  "type": "AAD",
+                  "claims": [
+                    {
+                      "name": "iss",
+                      "value": "[concat('https://sts.windows.net/', subscription().tenantId, '/')]"
+                    },
+                    {
+                      "name": "tid",
+                      "value": "[subscription().tenantId]"
+                    },
+                    {
+                      "name": "aud",
+                      "value": "https://management.core.windows.net/"
+                    },
+                    {
+                      "name": "oid",
+                      "value": "[parameters('OperatorObjectId')]"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "parameters": {
+          "IdentityResourceId": {
+            "value": "[parameters('IdentityResourceId')]"
+          },
+          "BlobEndpoint": {
+            "value": "[reference(resourceId('Microsoft.Storage/storageAccounts', parameters('StorageAccount')), '2023-05-01').primaryEndpoints.blob]"
+          },
+          "AdmissionContainer": {
+            "value": "[parameters('AdmissionContainer')]"
+          },
+          "MachineId": {
+            "value": "[parameters('MachineId')]"
+          },
+          "ExpectedComputerName": {
+            "value": "[parameters('ExpectedComputerName')]"
+          },
+          "CollectorArguments": {
+            "value": "[parameters('CollectorArguments')]"
+          },
+          "SourceBlobHosts": {
+            "value": "[parameters('SourceBlobHosts')]"
+          },
+          "CopyWorkflowUrl": {
+            "value": "[parameters('CopyWorkflowUrl')]"
+          },
+          "CopyBlobEndpoint": {
+            "value": "[parameters('CopyBlobEndpoint')]"
+          },
+          "CopyContainer": {
+            "value": "[parameters('CopyContainer')]"
+          },
+          "IntegrationAccountResourceId": {
+            "value": "[parameters('IntegrationAccountResourceId')]"
+          },
+          "$connections": {
+            "value": {
+              "office365": {
+                "connectionId": "[parameters('MailConnectionResourceId')]",
+                "connectionName": "[last(split(parameters('MailConnectionResourceId'), '/'))]",
+                "id": "[subscriptionResourceId('Microsoft.Web/locations/managedApis', parameters('Location'), 'office365')]"
+              }
+            }
+          },
+          "ApprovedRecipient": {
+            "value": "[parameters('ApprovedRecipient')]"
+          },
+          "MailEnabled": {
+            "value": "[parameters('MailEnabled')]"
+          },
+          "MailSenderVerified": {
+            "value": "[parameters('MailSenderVerified')]"
+          }
+        },
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "0.1.0.0",
+          "parameters": {
+            "IdentityResourceId": {
+              "type": "String"
+            },
+            "BlobEndpoint": {
+              "type": "String"
+            },
+            "AdmissionContainer": {
+              "type": "String"
+            },
+            "MachineId": {
+              "type": "String"
+            },
+            "ExpectedComputerName": {
+              "type": "String"
+            },
+            "CollectorArguments": {
+              "type": "SecureString"
+            },
+            "SourceBlobHosts": {
+              "type": "Array"
+            },
+            "CopyWorkflowUrl": {
+              "type": "String"
+            },
+            "CopyBlobEndpoint": {
+              "type": "String"
+            },
+            "CopyContainer": {
+              "type": "String"
+            },
+            "IntegrationAccountResourceId": {
+              "type": "String"
+            },
+            "$connections": {
+              "type": "Object",
+              "defaultValue": {}
+            },
+            "ApprovedRecipient": {
+              "type": "String"
+            },
+            "MailEnabled": {
+              "type": "Bool"
+            },
+            "MailSenderVerified": {
+              "type": "Bool"
+            }
+          },
+          "triggers": {
+            "manual": {
+              "type": "Request",
+              "kind": "Http",
+              "inputs": {
+                "schema": {
+                  "type": "object"
+                }
+              },
+              "runtimeConfiguration": {
+                "concurrency": {
+                  "runs": 1
+                }
+              }
+            }
+          },
+          "actions": {
+            "Admission_schema": {
+              "type": "ParseJson",
+              "inputs": {
+                "content": "@triggerBody()",
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "jobId"
+                  ],
+                  "properties": {
+                    "jobId": {
+                      "type": "string",
+                      "minLength": 32,
+                      "maxLength": 32
+                    }
+                  }
+                }
+              },
+              "runAfter": {}
+            },
+            "Initialize_state": {
+              "type": "InitializeVariable",
+              "inputs": {
+                "variables": [
+                  {
+                    "name": "ActionState",
+                    "type": "string",
+                    "value": "Pending"
+                  },
+                  {
+                    "name": "StatusState",
+                    "type": "string",
+                    "value": "Pending"
+                  },
+                  {
+                    "name": "StageState",
+                    "type": "string",
+                    "value": "Pending"
+                  },
+                  {
+                    "name": "ChunkState",
+                    "type": "string",
+                    "value": "Pending"
+                  },
+                  {
+                    "name": "Manifest",
+                    "type": "object",
+                    "value": {}
+                  },
+                  {
+                    "name": "StatusPoll",
+                    "type": "integer",
+                    "value": 0
+                  }
+                ]
+              },
+              "runAfter": {
+                "Admission_schema": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Validate_admission": {
+              "type": "If",
+              "expression": "@and(false,and(equals(length(body('Admission_schema')?['jobId']),32),equals(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(body('Admission_schema')?['jobId'],'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f',''),''),not(empty(parameters('CollectorArguments'))),not(contains(toLower(parameters('CollectorArguments')),'-action')),not(contains(toLower(parameters('CollectorArguments')),'-mode')),not(contains(toLower(parameters('CollectorArguments')),'-job')),not(contains(toLower(parameters('CollectorArguments')),'-temporary')),not(contains(toLower(parameters('CollectorArguments')),'-expected')),not(empty(parameters('CopyWorkflowUrl'))),not(empty(parameters('SourceBlobHosts'))),not(empty(parameters('IntegrationAccountResourceId'))),parameters('MailEnabled'),parameters('MailSenderVerified'),not(empty(parameters('ApprovedRecipient'))),not(empty(parameters('$connections')?['office365']?['connectionId'])),equals(uriScheme(parameters('CopyWorkflowUrl')),'https'),equals(uriScheme(parameters('CopyBlobEndpoint')),'https')))",
+              "actions": {
+                "Claim_admission": {
+                  "type": "Http",
+                  "inputs": {
+                    "method": "PUT",
+                    "uri": "@concat(parameters('BlobEndpoint'),parameters('AdmissionContainer'),'/admission/',parameters('MachineId'),'/',body('Admission_schema')?['jobId'],'.json')",
+                    "headers": {
+                      "x-ms-version": "2023-11-03",
+                      "x-ms-blob-type": "BlockBlob",
+                      "If-None-Match": "*",
+                      "Content-Type": "application/json"
+                    },
+                    "body": {
+                      "jobId": "@body('Admission_schema')?['jobId']",
+                      "machineId": "@parameters('MachineId')",
+                      "runId": "@workflow().run.name",
+                      "state": "Claimed_NoAutomaticRedispatch"
+                    },
+                    "authentication": {
+                      "type": "ManagedServiceIdentity",
+                      "audience": "https://storage.azure.com/",
+                      "identity": "@parameters('IdentityResourceId')"
+                    },
+                    "retryPolicy": {
+                      "type": "none"
+                    }
+                  },
+                  "runAfter": {},
+                  "runtimeConfiguration": {
+                    "secureData": {
+                      "properties": [
+                        "inputs",
+                        "outputs"
+                      ]
+                    }
+                  }
+                },
+                "Read_device": {
+                  "type": "Http",
+                  "inputs": {
+                    "method": "GET",
+                    "uri": "@concat('https://api.security.microsoft.com/api/machines/',parameters('MachineId'))",
+                    "authentication": {
+                      "type": "ManagedServiceIdentity",
+                      "audience": "https://api.securitycenter.microsoft.com",
+                      "identity": "@parameters('IdentityResourceId')"
+                    },
+                    "retryPolicy": {
+                      "type": "none"
+                    }
+                  },
+                  "runAfter": {
+                    "Claim_admission": [
+                      "Succeeded"
+                    ]
+                  },
+                  "runtimeConfiguration": {
+                    "secureData": {
+                      "properties": [
+                        "inputs",
+                        "outputs"
+                      ]
+                    }
+                  }
+                },
+                "Pinned_device": {
+                  "type": "If",
+                  "expression": "@and(equals(body('Read_device')?['id'],parameters('MachineId')),equals(toLower(body('Read_device')?['computerDnsName']),toLower(parameters('ExpectedComputerName'))))",
+                  "actions": {
+                    "Dispatch_collection": {
+                      "type": "Http",
+                      "inputs": {
+                        "method": "POST",
+                        "uri": "@concat('https://api.security.microsoft.com/api/machines/',parameters('MachineId'),'/runliveresponse')",
+                        "body": {
+                          "Comment": "@concat('Oscar admitted collection ',body('Admission_schema')?['jobId'])",
+                          "Commands": [
+                            {
+                              "type": "RunScript",
+                              "params": [
+                                {
+                                  "key": "ScriptName",
+                                  "value": "Invoke-OscarLR.ps1"
+                                },
+                                {
+                                  "key": "Args",
+                                  "value": "@concat('-Action Start -Mode Real -TemporaryTask -JobId ',body('Admission_schema')?['jobId'],' -ExpectedComputerName ',parameters('ExpectedComputerName'),' ',parameters('CollectorArguments'))"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        "authentication": {
+                          "type": "ManagedServiceIdentity",
+                          "audience": "https://api.securitycenter.microsoft.com",
+                          "identity": "@parameters('IdentityResourceId')"
+                        },
+                        "retryPolicy": {
+                          "type": "none"
+                        }
+                      },
+                      "runAfter": {},
+                      "runtimeConfiguration": {
+                        "secureData": {
+                          "properties": [
+                            "inputs",
+                            "outputs"
+                          ]
+                        }
+                      }
+                    },
+                    "Dispatch_uncertain": {
+                      "type": "Terminate",
+                      "inputs": {
+                        "runStatus": "Failed",
+                        "runError": {
+                          "code": "NeedsReconciliation",
+                          "message": "Dispatch failed or timed out. Preserve admission. Never replay POST or allocate a replacement job automatically."
+                        }
+                      },
+                      "runAfter": {
+                        "Dispatch_collection": [
+                          "Failed",
+                          "TimedOut"
+                        ]
+                      }
+                    },
+                    "Record_action": {
+                      "type": "Http",
+                      "inputs": {
+                        "method": "PUT",
+                        "uri": "@concat(parameters('BlobEndpoint'),parameters('AdmissionContainer'),'/actions/',body('Admission_schema')?['jobId'],'.json')",
+                        "headers": {
+                          "x-ms-version": "2023-11-03",
+                          "x-ms-blob-type": "BlockBlob",
+                          "If-None-Match": "*",
+                          "Content-Type": "application/json"
+                        },
+                        "body": {
+                          "jobId": "@body('Admission_schema')?['jobId']",
+                          "machineId": "@parameters('MachineId')",
+                          "actionId": "@body('Dispatch_collection')?['id']",
+                          "runId": "@workflow().run.name",
+                          "state": "LaunchAccepted_NotCollectionComplete"
+                        },
+                        "authentication": {
+                          "type": "ManagedServiceIdentity",
+                          "audience": "https://storage.azure.com/",
+                          "identity": "@parameters('IdentityResourceId')"
+                        },
+                        "retryPolicy": {
+                          "type": "none"
+                        }
+                      },
+                      "runAfter": {
+                        "Dispatch_collection": [
+                          "Succeeded"
+                        ]
+                      },
+                      "runtimeConfiguration": {
+                        "secureData": {
+                          "properties": [
+                            "inputs",
+                            "outputs"
+                          ]
+                        }
+                      }
+                    },
+                    "Poll_launch": {
+                      "type": "Until",
+                      "expression": "@contains(createArray('Succeeded','Failed','Cancelled','TimeOut'),variables('ActionState'))",
+                      "limit": {
+                        "count": 80,
+                        "timeout": "PT25M"
+                      },
+                      "actions": {
+                        "Delay_poll": {
+                          "type": "Wait",
+                          "inputs": {
+                            "interval": {
+                              "count": 15,
+                              "unit": "Second"
+                            }
+                          },
+                          "runAfter": {}
+                        },
+                        "Read_action": {
+                          "type": "Http",
+                          "inputs": {
+                            "method": "GET",
+                            "uri": "@concat('https://api.security.microsoft.com/api/machineactions/',encodeURIComponent(body('Dispatch_collection')?['id']))",
+                            "authentication": {
+                              "type": "ManagedServiceIdentity",
+                              "audience": "https://api.securitycenter.microsoft.com",
+                              "identity": "@parameters('IdentityResourceId')"
+                            },
+                            "retryPolicy": {
+                              "type": "none"
+                            }
+                          },
+                          "runAfter": {
+                            "Delay_poll": [
+                              "Succeeded"
+                            ]
+                          },
+                          "runtimeConfiguration": {
+                            "secureData": {
+                              "properties": [
+                                "inputs",
+                                "outputs"
+                              ]
+                            }
+                          }
+                        },
+                        "Update_action_state": {
+                          "type": "SetVariable",
+                          "inputs": {
+                            "name": "ActionState",
+                            "value": "@if(equals(body('Read_action')?['machineId'],parameters('MachineId')),coalesce(body('Read_action')?['status'],'Unknown'),'Failed')"
+                          },
+                          "runAfter": {
+                            "Read_action": [
+                              "Succeeded"
+                            ]
+                          }
+                        }
+                      },
+                      "runAfter": {
+                        "Record_action": [
+                          "Succeeded"
+                        ]
+                      }
+                    },
+                    "Action_record_uncertain": {
+                      "type": "Terminate",
+                      "inputs": {
+                        "runStatus": "Failed",
+                        "runError": {
+                          "code": "NeedsReconciliation",
+                          "message": "Launch may be accepted but durable action receipt failed. Preserve admission and workflow history. Never redispatch."
+                        }
+                      },
+                      "runAfter": {
+                        "Record_action": [
+                          "Failed",
+                          "TimedOut"
+                        ]
+                      }
+                    },
+                    "Launch_poll_incomplete": {
+                      "type": "Terminate",
+                      "inputs": {
+                        "runStatus": "Failed",
+                        "runError": {
+                          "code": "NeedsReconciliation",
+                          "message": "Launch action polling failed or exceeded its bound. Preserve action ID. Never redispatch."
+                        }
+                      },
+                      "runAfter": {
+                        "Poll_launch": [
+                          "Failed",
+                          "TimedOut"
+                        ]
+                      }
+                    },
+                    "Validate_launch_result": {
+                      "type": "If",
+                      "expression": "@and(equals(variables('ActionState'),'Succeeded'),equals(body('Read_action')?['type'],'LiveResponse'),equals(length(coalesce(body('Read_action')?['commands'],json('[]'))),1),equals(first(body('Read_action')?['commands'])?['commandStatus'],'Completed'),empty(first(body('Read_action')?['commands'])?['errors']))",
+                      "actions": {
+                        "Poll_collection": {
+                          "type": "Until",
+                          "expression": "@equals(variables('Manifest')?['collectionState'],'Collected')",
+                          "limit": {
+                            "count": 60,
+                            "timeout": "PT2H"
+                          },
+                          "actions": {
+                            "Collection_delay": {
+                              "type": "Wait",
+                              "inputs": {
+                                "interval": {
+                                  "count": 30,
+                                  "unit": "Second"
+                                }
+                              },
+                              "runAfter": {}
+                            },
+                            "Increment_status_poll": {
+                              "type": "IncrementVariable",
+                              "inputs": {
+                                "name": "StatusPoll",
+                                "value": 1
+                              },
+                              "runAfter": {
+                                "Collection_delay": [
+                                  "Succeeded"
+                                ]
+                              }
+                            },
+                            "Status_Reset": {
+                              "type": "SetVariable",
+                              "inputs": {
+                                "name": "StatusState",
+                                "value": "Pending"
+                              },
+                              "runAfter": {
+                                "Increment_status_poll": [
+                                  "Succeeded"
+                                ]
+                              }
+                            },
+                            "Status_Post": {
+                              "type": "Http",
+                              "inputs": {
+                                "method": "POST",
+                                "uri": "@concat('https://api.security.microsoft.com/api/machines/',parameters('MachineId'),'/runliveresponse')",
+                                "retryPolicy": {
+                                  "type": "none"
+                                },
+                                "authentication": {
+                                  "type": "ManagedServiceIdentity",
+                                  "audience": "https://api.securitycenter.microsoft.com",
+                                  "identity": "@parameters('IdentityResourceId')"
+                                },
+                                "body": {
+                                  "Comment": "@concat('Oscar Status ',body('Admission_schema')?['jobId'])",
+                                  "Commands": [
+                                    {
+                                      "type": "RunScript",
+                                      "params": [
+                                        {
+                                          "key": "ScriptName",
+                                          "value": "Invoke-OscarLR.ps1"
+                                        },
+                                        {
+                                          "key": "Args",
+                                          "value": "@concat('-Action Status -JobId ',body('Admission_schema')?['jobId'])"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              },
+                              "runAfter": {
+                                "Status_Reset": [
+                                  "Succeeded"
+                                ]
+                              },
+                              "runtimeConfiguration": {
+                                "secureData": {
+                                  "properties": [
+                                    "inputs",
+                                    "outputs"
+                                  ]
+                                }
+                              }
+                            },
+                            "Status_Uncertain": {
+                              "type": "ParseJson",
+                              "inputs": {
+                                "content": {
+                                  "code": "NeedsReconciliation",
+                                  "message": "Uncertain LR POST. Preserve admission. No automatic POST replay."
+                                },
+                                "schema": {
+                                  "type": "object",
+                                  "required": [
+                                    "_deliberately_missing_failure_gate"
+                                  ]
+                                }
+                              },
+                              "runAfter": {
+                                "Status_Post": [
+                                  "Failed",
+                                  "TimedOut"
+                                ]
+                              }
+                            },
+                            "Status_Receipt": {
+                              "type": "Http",
+                              "inputs": {
+                                "method": "PUT",
+                                "uri": "@concat(parameters('BlobEndpoint'),parameters('AdmissionContainer'),'/status/',body('Admission_schema')?['jobId'],'/',string(variables('StatusPoll')),'.json')",
+                                "retryPolicy": {
+                                  "type": "none"
+                                },
+                                "authentication": {
+                                  "type": "ManagedServiceIdentity",
+                                  "audience": "https://storage.azure.com/",
+                                  "identity": "@parameters('IdentityResourceId')"
+                                },
+                                "body": {
+                                  "jobId": "@body('Admission_schema')?['jobId']",
+                                  "machineId": "@parameters('MachineId')",
+                                  "actionId": "@body('Status_Post')?['id']",
+                                  "runId": "@workflow().run.name",
+                                  "stage": "Status"
+                                },
+                                "headers": {
+                                  "x-ms-version": "2023-11-03",
+                                  "x-ms-blob-type": "BlockBlob",
+                                  "If-None-Match": "*",
+                                  "Content-Type": "application/json"
+                                }
+                              },
+                              "runAfter": {
+                                "Status_Post": [
+                                  "Succeeded"
+                                ]
+                              },
+                              "runtimeConfiguration": {
+                                "secureData": {
+                                  "properties": [
+                                    "inputs",
+                                    "outputs"
+                                  ]
+                                }
+                              }
+                            },
+                            "Status_Poll": {
+                              "type": "Until",
+                              "expression": "@contains(createArray('Succeeded','Failed','Cancelled','TimeOut'),variables('StatusState'))",
+                              "limit": {
+                                "count": 80,
+                                "timeout": "PT25M"
+                              },
+                              "runAfter": {
+                                "Status_Receipt": [
+                                  "Succeeded"
+                                ]
+                              },
+                              "actions": {
+                                "Status_Delay": {
+                                  "type": "Wait",
+                                  "inputs": {
+                                    "interval": {
+                                      "count": 15,
+                                      "unit": "Second"
+                                    }
+                                  },
+                                  "runAfter": {}
+                                },
+                                "Status_Read": {
+                                  "type": "Http",
+                                  "inputs": {
+                                    "method": "GET",
+                                    "uri": "@concat('https://api.security.microsoft.com/api/machineactions/',encodeURIComponent(body('Status_Post')?['id']))",
+                                    "retryPolicy": {
+                                      "type": "none"
+                                    },
+                                    "authentication": {
+                                      "type": "ManagedServiceIdentity",
+                                      "audience": "https://api.securitycenter.microsoft.com",
+                                      "identity": "@parameters('IdentityResourceId')"
+                                    }
+                                  },
+                                  "runAfter": {
+                                    "Status_Delay": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs",
+                                        "outputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Status_Set": {
+                                  "type": "SetVariable",
+                                  "inputs": {
+                                    "name": "StatusState",
+                                    "value": "@if(and(equals(body('Status_Read')?['id'],body('Status_Post')?['id']),equals(body('Status_Read')?['machineId'],parameters('MachineId'))),coalesce(body('Status_Read')?['status'],'Unknown'),'Failed')"
+                                  },
+                                  "runAfter": {
+                                    "Status_Read": [
+                                      "Succeeded"
+                                    ]
+                                  }
+                                }
+                              }
+                            },
+                            "Status_CompletedCommands": {
+                              "type": "Query",
+                              "inputs": {
+                                "from": "@coalesce(body('Status_Read')?['commands'],json('[]'))",
+                                "where": "@and(equals(item()?['index'],0),equals(item()?['commandStatus'],'Completed'),empty(item()?['errors']),equals(item()?['command']?['type'],'RunScript'))"
+                              },
+                              "runAfter": {
+                                "Status_Poll": [
+                                  "Succeeded"
+                                ]
+                              }
+                            },
+                            "Status_Check": {
+                              "type": "ParseJson",
+                              "inputs": {
+                                "content": {
+                                  "accepted": "@and(equals(variables('StatusState'),'Succeeded'),equals(body('Status_Read')?['type'],'LiveResponse'),equals(length(body('Status_CompletedCommands')),1),equals(length(body('Status_Read')?['commands']),1))",
+                                  "gate": "Status_Check"
+                                },
+                                "schema": {
+                                  "type": "object",
+                                  "required": [
+                                    "accepted"
+                                  ],
+                                  "properties": {
+                                    "accepted": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        true
+                                      ]
+                                    }
+                                  }
+                                }
+                              },
+                              "runAfter": {
+                                "Status_CompletedCommands": [
+                                  "Succeeded"
+                                ]
+                              }
+                            },
+                            "Status_Link": {
+                              "type": "Http",
+                              "inputs": {
+                                "method": "GET",
+                                "uri": "@concat('https://api.security.microsoft.com/api/machineactions/',encodeURIComponent(body('Status_Post')?['id']),'/GetLiveResponseResultDownloadLink(index=0)')",
+                                "retryPolicy": {
+                                  "type": "none"
+                                },
+                                "authentication": {
+                                  "type": "ManagedServiceIdentity",
+                                  "audience": "https://api.securitycenter.microsoft.com",
+                                  "identity": "@parameters('IdentityResourceId')"
+                                }
+                              },
+                              "runAfter": {
+                                "Status_Check": [
+                                  "Succeeded"
+                                ]
+                              },
+                              "runtimeConfiguration": {
+                                "secureData": {
+                                  "properties": [
+                                    "inputs",
+                                    "outputs"
+                                  ]
+                                }
+                              }
+                            },
+                            "Status_Source": {
+                              "type": "ParseJson",
+                              "inputs": {
+                                "content": {
+                                  "accepted": "@and(equals(uriScheme(body('Status_Link')?['value']),'https'),equals(uriPort(body('Status_Link')?['value']),443),contains(parameters('SourceBlobHosts'),toLower(uriHost(body('Status_Link')?['value']))),not(contains(first(skip(split(body('Status_Link')?['value'],'/'),2)),'@')),not(contains(body('Status_Link')?['value'],'#')))",
+                                  "gate": "Status_Source"
+                                },
+                                "schema": {
+                                  "type": "object",
+                                  "required": [
+                                    "accepted"
+                                  ],
+                                  "properties": {
+                                    "accepted": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        true
+                                      ]
+                                    }
+                                  }
+                                }
+                              },
+                              "runAfter": {
+                                "Status_Link": [
+                                  "Succeeded"
+                                ]
+                              }
+                            },
+                            "Status_Download": {
+                              "type": "Http",
+                              "inputs": {
+                                "method": "GET",
+                                "uri": "@body('Status_Link')?['value']",
+                                "retryPolicy": {
+                                  "type": "none"
+                                },
+                                "headers": {
+                                  "Range": "bytes=0-1048576"
+                                }
+                              },
+                              "runAfter": {
+                                "Status_Source": [
+                                  "Succeeded"
+                                ]
+                              },
+                              "runtimeConfiguration": {
+                                "secureData": {
+                                  "properties": [
+                                    "inputs",
+                                    "outputs"
+                                  ]
+                                }
+                              }
+                            },
+                            "Status_Decode": {
+                              "type": "JavaScriptCode",
+                              "inputs": {
+                                "code": "// Metadata only. Archive transport must never enter this decoder.\nfunction decodeOscarTranscript(body) {\n    \"use strict\";\n    var limit = 1048576;\n    var deadline = Date.now() + 3000;\n    function fail(message) { throw new Error(\"Oscar transcript: \" + message); }\n    function budget() {\n        if (Date.now() > deadline) { fail(\"decoder deadline exceeded\"); }\n    }\n    function base64(value) {\n        if (typeof value !== \"string\" || value.length > 1398104 ||\n            value.length % 4 !== 0 ||\n            !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) {\n            fail(\"binary encoding rejected\");\n        }\n        var alphabet = \"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/\";\n        var result = [];\n        for (var i = 0; i < value.length; i += 4) {\n            if ((i & 4095) === 0) { budget(); }\n            var a = alphabet.indexOf(value[i]);\n            var b = alphabet.indexOf(value[i + 1]);\n            var c = value[i + 2] === \"=\" ? 0 : alphabet.indexOf(value[i + 2]);\n            var d = value[i + 3] === \"=\" ? 0 : alphabet.indexOf(value[i + 3]);\n            if ((value[i + 2] === \"=\" && (b & 15) !== 0) ||\n                (value[i + 3] === \"=\" && value[i + 2] !== \"=\" && (c & 3) !== 0)) {\n                fail(\"noncanonical binary encoding\");\n            }\n            result.push((a << 2) | (b >>> 4));\n            if (value[i + 2] !== \"=\") { result.push(((b & 15) << 4) | (c >>> 2)); }\n            if (value[i + 3] !== \"=\") { result.push(((c & 3) << 6) | d); }\n        }\n        if (result.length > limit) { fail(\"transport size exceeded\"); }\n        return result;\n    }\n    function crc32(bytes, end) {\n        var table = [];\n        for (var i = 0; i < 256; i++) {\n            var item = i;\n            for (var j = 0; j < 8; j++) {\n                item = (item >>> 1) ^ ((item & 1) ? 0xedb88320 : 0);\n            }\n            table.push(item >>> 0);\n        }\n        var crc = 0xffffffff;\n        for (var n = 0; n < end; n++) {\n            if ((n & 4095) === 0) { budget(); }\n            crc = (crc >>> 8) ^ table[(crc ^ bytes[n]) & 255];\n        }\n        return (crc ^ 0xffffffff) >>> 0;\n    }\n    function gunzip(bytes) {\n        if (bytes.length < 18 || bytes[0] !== 31 || bytes[1] !== 139 || bytes[2] !== 8 ||\n            (bytes[3] & 224) !== 0) { fail(\"gzip header rejected\"); }\n        var flags = bytes[3];\n        var pos = 10;\n        var trailer = bytes.length - 8;\n        function need(count) {\n            if (pos + count > trailer) { fail(\"gzip header truncated\"); }\n        }\n        if (flags & 4) {\n            need(2);\n            var extra = bytes[pos] | (bytes[pos + 1] << 8);\n            pos += 2;\n            need(extra);\n            pos += extra;\n        }\n        for (var flag = 8; flag <= 16; flag *= 2) {\n            if (flags & flag) {\n                do { need(1); } while (bytes[pos++] !== 0);\n            }\n        }\n        if (flags & 2) {\n            need(2);\n            if ((crc32(bytes, pos) & 65535) !== (bytes[pos] | (bytes[pos + 1] << 8))) {\n                fail(\"gzip header checksum differs\");\n            }\n            pos += 2;\n        }\n        var bit = pos * 8;\n        function bits(count) {\n            if (bit + count > trailer * 8) { fail(\"deflate truncated\"); }\n            var value = 0;\n            for (var i = 0; i < count; i++, bit++) {\n                value |= ((bytes[bit >>> 3] >>> (bit & 7)) & 1) << i;\n            }\n            return value;\n        }\n        function tree(lengths, maximum, allowSingle) {\n            var counts = [];\n            var codes = [];\n            var map = Object.create(null);\n            for (var i = 0; i <= maximum; i++) { counts[i] = 0; }\n            var symbols = 0;\n            for (var s = 0; s < lengths.length; s++) {\n                var len = lengths[s];\n                if (len < 0 || len > maximum) { fail(\"code length rejected\"); }\n                if (len) { counts[len]++; symbols++; }\n            }\n            var left = 1;\n            for (var n = 1; n <= maximum; n++) {\n                left = (left << 1) - counts[n];\n                if (left < 0) { fail(\"oversubscribed Huffman tree\"); }\n            }\n            if (symbols === 0 || (left !== 0 && !(allowSingle && symbols === 1 && counts[1] === 1))) {\n                fail(\"incomplete Huffman tree\");\n            }\n            var code = 0;\n            for (var k = 1; k <= maximum; k++) {\n                code = (code + counts[k - 1]) << 1;\n                codes[k] = code;\n            }\n            for (var sym = 0; sym < lengths.length; sym++) {\n                var size = lengths[sym];\n                if (size) { map[(1 << size) + codes[size]++] = sym; }\n            }\n            return { map: map, max: maximum };\n        }\n        function symbol(t) {\n            var value = 0;\n            for (var length = 1; length <= t.max; length++) {\n                value = (value << 1) | bits(1);\n                var found = t.map[(1 << length) + value];\n                if (found !== undefined) { return found; }\n            }\n            fail(\"invalid Huffman symbol\");\n        }\n        var lengthBase = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];\n        var lengthExtra = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];\n        var distanceBase = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];\n        var distanceExtra = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];\n        var out = [];\n        var finalBlock;\n        do {\n            budget();\n            finalBlock = bits(1);\n            var type = bits(2);\n            if (type === 0) {\n                bit = (bit + 7) & ~7;\n                var stored = bits(16);\n                if ((stored ^ 65535) !== bits(16)) { fail(\"stored block length differs\"); }\n                if (out.length + stored > limit) { fail(\"decoded size exceeded\"); }\n                for (var st = 0; st < stored; st++) { out.push(bits(8)); }\n                continue;\n            }\n            if (type === 3) { fail(\"reserved deflate block\"); }\n            var literals = [];\n            var distances = [];\n            var literalTree;\n            var distanceTree;\n            if (type === 1) {\n                for (var f = 0; f < 288; f++) {\n                    literals.push(f < 144 ? 8 : f < 256 ? 9 : f < 280 ? 7 : 8);\n                }\n                for (var fd = 0; fd < 32; fd++) { distances.push(5); }\n                literalTree = tree(literals, 15, true);\n                distanceTree = tree(distances, 15, true);\n            } else {\n                var nl = bits(5) + 257;\n                var nd = bits(5) + 1;\n                var nc = bits(4) + 4;\n                if (nl > 286 || nd > 30) { fail(\"dynamic alphabet rejected\"); }\n                var order = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];\n                var codeLengths = [];\n                for (var cl = 0; cl < 19; cl++) { codeLengths[cl] = 0; }\n                for (var ci = 0; ci < nc; ci++) { codeLengths[order[ci]] = bits(3); }\n                var codeTree = tree(codeLengths, 7, false);\n                var all = [];\n                while (all.length < nl + nd) {\n                    var cs = symbol(codeTree);\n                    if (cs < 16) { all.push(cs); }\n                    else {\n                        if (cs === 16 && all.length === 0) { fail(\"repeat lacks predecessor\"); }\n                        var repeat = cs === 16 ? bits(2) + 3 : cs === 17 ? bits(3) + 3 : bits(7) + 11;\n                        var repeated = cs === 16 ? all[all.length - 1] : 0;\n                        if (all.length + repeat > nl + nd) { fail(\"code repeat overflow\"); }\n                        while (repeat--) { all.push(repeated); }\n                    }\n                }\n                literals = all.slice(0, nl);\n                distances = all.slice(nl);\n                if (!literals[256]) { fail(\"missing end marker\"); }\n                literalTree = tree(literals, 15, true);\n                // An absent distance alphabet is valid only for literal only data.\n                distanceTree = distances.some(function (v) { return v !== 0; }) ? tree(distances, 15, true) : null;\n            }\n            for (;;) {\n                if ((out.length & 4095) === 0) { budget(); }\n                var ls = symbol(literalTree);\n                if (ls === 256) { break; }\n                if (ls < 256) {\n                    if (out.length >= limit) { fail(\"decoded size exceeded\"); }\n                    out.push(ls);\n                } else {\n                    if (ls > 285 || distanceTree === null) { fail(\"length symbol rejected\"); }\n                    var run = lengthBase[ls - 257] + bits(lengthExtra[ls - 257]);\n                    var ds = symbol(distanceTree);\n                    if (ds > 29) { fail(\"distance symbol rejected\"); }\n                    var distance = distanceBase[ds] + bits(distanceExtra[ds]);\n                    if (distance > out.length || out.length + run > limit) { fail(\"back reference rejected\"); }\n                    while (run--) { out.push(out[out.length - distance]); }\n                }\n            }\n        } while (!finalBlock);\n        if (Math.ceil(bit / 8) !== trailer) { fail(\"trailing or concatenated gzip data\"); }\n        function word(offset) {\n            return (bytes[offset] | (bytes[offset + 1] << 8) |\n                (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0;\n        }\n        if (word(trailer + 4) !== out.length || word(trailer) !== crc32(out, out.length)) {\n            fail(\"gzip checksum or length differs\");\n        }\n        return out;\n    }\n    function utf8(bytes) {\n        var parts = [];\n        for (var i = 0; i < bytes.length;) {\n            if ((i & 4095) === 0) { budget(); }\n            var first = bytes[i++];\n            var needed = first < 128 ? 0 : first >= 194 && first <= 223 ? 1 :\n                first >= 224 && first <= 239 ? 2 : first >= 240 && first <= 244 ? 3 : -1;\n            if (needed < 0 || i + needed > bytes.length) { fail(\"invalid UTF8\"); }\n            var cp = first & (needed === 0 ? 127 : needed === 1 ? 31 : needed === 2 ? 15 : 7);\n            for (var c = 0; c < needed; c++) {\n                var next = bytes[i++];\n                if ((next & 192) !== 128) { fail(\"invalid UTF8\"); }\n                cp = (cp << 6) | (next & 63);\n            }\n            if ((needed === 1 && cp < 128) || (needed === 2 && cp < 2048) ||\n                (needed === 3 && cp < 65536) || cp > 1114111 ||\n                (cp >= 55296 && cp <= 57343)) { fail(\"invalid UTF8\"); }\n            if (cp <= 65535) { parts.push(String.fromCharCode(cp)); }\n            else {\n                cp -= 65536;\n                parts.push(String.fromCharCode(55296 + (cp >>> 10), 56320 + (cp & 1023)));\n            }\n        }\n        return parts.join(\"\");\n    }\n    var wrapper;\n    if (body && typeof body === \"object\" && !Array.isArray(body) &&\n        typeof body.$content === \"string\") {\n        var binary = base64(body.$content);\n        var decoded = binary[0] === 31 && binary[1] === 139 ? gunzip(binary) : binary;\n        wrapper = JSON.parse(utf8(decoded).replace(/^\\uFEFF/, \"\"));\n    } else if (typeof body === \"string\") {\n        if (body.length > limit) { fail(\"text size exceeded\"); }\n        wrapper = JSON.parse(body.replace(/^\\uFEFF/, \"\"));\n    } else { wrapper = body; }\n    if (!wrapper || typeof wrapper !== \"object\" || Array.isArray(wrapper) ||\n        wrapper.exit_code !== 0 || typeof wrapper.script_errors !== \"string\" ||\n        wrapper.script_errors.trim() !== \"\" || typeof wrapper.script_output !== \"string\" ||\n        wrapper.script_output.length > limit) { fail(\"script failure or wrapper rejected\"); }\n    var candidates = wrapper.script_output.split(/\\r\\n|\\n|\\r/).filter(function (line) {\n        var trimmed = line.trim();\n        return trimmed[0] === \"{\" && trimmed[trimmed.length - 1] === \"}\";\n    });\n    if (candidates.length !== 1 || candidates[0].length > 65536) { fail(\"expected one bounded JSON object\"); }\n    var result = JSON.parse(candidates[0]);\n    if (!result || typeof result !== \"object\" || Array.isArray(result)) { fail(\"result object rejected\"); }\n    budget();\n    return result;\n}\n\nreturn decodeOscarTranscript(workflowContext.actions['Status_Download'].outputs.body);",
+                                "explicitDependencies": {
+                                  "actions": [
+                                    "Status_Download"
+                                  ]
+                                }
+                              },
+                              "runAfter": {
+                                "Status_Download": [
+                                  "Succeeded"
+                                ]
+                              }
+                            },
+                            "Validate_status": {
+                              "type": "JavaScriptCode",
+                              "inputs": {
+                                "code": "/* Metadata contracts only. No transport decoder and no archive byte processing. */\nfunction validateOscarStatus(value, job, device) {\n    if (!value || value.jobId !== job || String(value.device).toLowerCase() !== device.toLowerCase() ||\n        value.mode !== \"Real\") throw Error(\"StatusIdentityRejected\");\n    if ([\"Failed\", \"Partial\", \"TimedOut\", \"Cancelled\"].indexOf(value.collectionState) >= 0 ||\n        value.failureCode) throw Error(\"CollectionFailed\");\n    if (value.collectionState !== \"Collected\") {\n        if ([\"Requested\", \"Running\"].indexOf(value.collectionState) < 0) throw Error(\"UnknownCollectionState\");\n        return value;\n    }\n    if (value.rootProcessExitCode !== 0 || value.lrRetrievalEligible !== true ||\n        !Array.isArray(value.partialFiles) || value.partialFiles.length !== 0 ||\n        !Array.isArray(value.artifacts) || value.artifacts.length < 1 || value.artifacts.length > 32)\n        throw Error(\"ManifestRejected\");\n    var stem = null;\n    var names = {};\n    value.artifacts.forEach(function (part, position) {\n        var match = /^(.+)_([A-Fa-f0-9]{40})\\.7z\\.([0-9]{3})$/.exec(part.name);\n        if (!match || Number(match[3]) !== position + 1 || names[part.name] ||\n            !Number.isSafeInteger(part.lengthBytes) || part.lengthBytes < 1 ||\n            part.lengthBytes > 2147483648 || !/^[A-Fa-f0-9]{64}$/.test(part.sha256) ||\n            part.localPath !== \"C:\\\\ProgramData\\\\OscarLR\\\\\" + job + \"\\\\collected\\\\\" + part.name ||\n            /[^A-Za-z0-9_.-]/.test(part.name)) throw Error(\"OriginalPartRejected\");\n        if (stem !== null && stem !== match[1]) throw Error(\"OriginalCaseMismatch\");\n        stem = match[1];\n        names[part.name] = true;\n    });\n    return value;\n}\n\nfunction validateOscarStage(value, original, job, device, partNumber) {\n    if (!value || value.jobId !== job || String(value.device).toLowerCase() !== device.toLowerCase() ||\n        value.part !== partNumber || value.state !== \"ChunksStaged\" || value.originalHashVerified !== true ||\n        value.originalName !== original.name || value.originalLengthBytes !== original.lengthBytes ||\n        String(value.originalSha256).toLowerCase() !== original.sha256.toLowerCase() ||\n        !Array.isArray(value.chunks) || value.chunks.length !== Math.ceil(original.lengthBytes / 134217728))\n        throw Error(\"StageIdentityRejected\");\n    var offset = 0;\n    value.chunks.forEach(function (chunk, index) {\n        var expected = Math.min(134217728, original.lengthBytes - offset);\n        var name = \"part\" + (\"000\" + partNumber).slice(-3) + \".chunk\" + (\"000\" + index).slice(-3) + \".bin\";\n        if (chunk.index !== index || chunk.offsetBytes !== offset || chunk.lengthBytes !== expected ||\n            !/^[A-Fa-f0-9]{64}$/.test(chunk.sha256) ||\n            chunk.localPath !== \"C:\\\\ProgramData\\\\OscarLR\\\\\" + job + \"\\\\transport128\\\\\" + name)\n            throw Error(\"ChunkManifestRejected\");\n        offset += expected;\n    });\n    if (offset !== original.lengthBytes) throw Error(\"ChunkCoverageRejected\");\n    return value;\n}\n\nreturn validateOscarStatus(workflowContext.actions['Status_Decode'].outputs,workflowContext.trigger.outputs.body.jobId,workflowContext.actions['Read_device'].outputs.body.computerDnsName);",
+                                "explicitDependencies": {
+                                  "actions": [
+                                    "Status_Decode",
+                                    "Read_device"
+                                  ],
+                                  "includeTrigger": true
+                                }
+                              },
+                              "runAfter": {
+                                "Status_Decode": [
+                                  "Succeeded"
+                                ]
+                              }
+                            },
+                            "Save_manifest": {
+                              "type": "SetVariable",
+                              "inputs": {
+                                "name": "Manifest",
+                                "value": "@outputs('Validate_status')"
+                              },
+                              "runAfter": {
+                                "Validate_status": [
+                                  "Succeeded"
+                                ]
+                              }
+                            }
+                          },
+                          "runAfter": {}
+                        },
+                        "Require_collection_complete": {
+                          "type": "ParseJson",
+                          "inputs": {
+                            "content": {
+                              "accepted": "@equals(variables('Manifest')?['collectionState'],'Collected')",
+                              "gate": "Require_collection_complete"
+                            },
+                            "schema": {
+                              "type": "object",
+                              "required": [
+                                "accepted"
+                              ],
+                              "properties": {
+                                "accepted": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              }
+                            }
+                          },
+                          "runAfter": {
+                            "Poll_collection": [
+                              "Succeeded"
+                            ]
+                          }
+                        },
+                        "Originals": {
+                          "type": "Foreach",
+                          "foreach": "@range(1,length(variables('Manifest')?['artifacts']))",
+                          "operationOptions": "Sequential",
+                          "runAfter": {
+                            "Require_collection_complete": [
+                              "Succeeded"
+                            ]
+                          },
+                          "actions": {
+                            "Stage_Reset": {
+                              "type": "SetVariable",
+                              "inputs": {
+                                "name": "StageState",
+                                "value": "Pending"
+                              },
+                              "runAfter": {}
+                            },
+                            "Stage_Post": {
+                              "type": "Http",
+                              "inputs": {
+                                "method": "POST",
+                                "uri": "@concat('https://api.security.microsoft.com/api/machines/',parameters('MachineId'),'/runliveresponse')",
+                                "retryPolicy": {
+                                  "type": "none"
+                                },
+                                "authentication": {
+                                  "type": "ManagedServiceIdentity",
+                                  "audience": "https://api.securitycenter.microsoft.com",
+                                  "identity": "@parameters('IdentityResourceId')"
+                                },
+                                "body": {
+                                  "Comment": "@concat('Oscar Stage ',body('Admission_schema')?['jobId'])",
+                                  "Commands": [
+                                    {
+                                      "type": "RunScript",
+                                      "params": [
+                                        {
+                                          "key": "ScriptName",
+                                          "value": "Split-OscarJobTransfer.ps1"
+                                        },
+                                        {
+                                          "key": "Args",
+                                          "value": "@concat('-JobId ',body('Admission_schema')?['jobId'],' -Part ',string(items('Originals')),' -Remediate')"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              },
+                              "runAfter": {
+                                "Stage_Reset": [
+                                  "Succeeded"
+                                ]
+                              },
+                              "runtimeConfiguration": {
+                                "secureData": {
+                                  "properties": [
+                                    "inputs",
+                                    "outputs"
+                                  ]
+                                }
+                              }
+                            },
+                            "Stage_Uncertain": {
+                              "type": "ParseJson",
+                              "inputs": {
+                                "content": {
+                                  "code": "NeedsReconciliation",
+                                  "message": "Uncertain LR POST. Preserve admission. No automatic POST replay."
+                                },
+                                "schema": {
+                                  "type": "object",
+                                  "required": [
+                                    "_deliberately_missing_failure_gate"
+                                  ]
+                                }
+                              },
+                              "runAfter": {
+                                "Stage_Post": [
+                                  "Failed",
+                                  "TimedOut"
+                                ]
+                              }
+                            },
+                            "Stage_Receipt": {
+                              "type": "Http",
+                              "inputs": {
+                                "method": "PUT",
+                                "uri": "@concat(parameters('BlobEndpoint'),parameters('AdmissionContainer'),'/stage/',body('Admission_schema')?['jobId'],'/',string(items('Originals')),'.json')",
+                                "retryPolicy": {
+                                  "type": "none"
+                                },
+                                "authentication": {
+                                  "type": "ManagedServiceIdentity",
+                                  "audience": "https://storage.azure.com/",
+                                  "identity": "@parameters('IdentityResourceId')"
+                                },
+                                "body": {
+                                  "jobId": "@body('Admission_schema')?['jobId']",
+                                  "machineId": "@parameters('MachineId')",
+                                  "actionId": "@body('Stage_Post')?['id']",
+                                  "runId": "@workflow().run.name",
+                                  "stage": "Stage"
+                                },
+                                "headers": {
+                                  "x-ms-version": "2023-11-03",
+                                  "x-ms-blob-type": "BlockBlob",
+                                  "If-None-Match": "*",
+                                  "Content-Type": "application/json"
+                                }
+                              },
+                              "runAfter": {
+                                "Stage_Post": [
+                                  "Succeeded"
+                                ]
+                              },
+                              "runtimeConfiguration": {
+                                "secureData": {
+                                  "properties": [
+                                    "inputs",
+                                    "outputs"
+                                  ]
+                                }
+                              }
+                            },
+                            "Stage_Poll": {
+                              "type": "Until",
+                              "expression": "@contains(createArray('Succeeded','Failed','Cancelled','TimeOut'),variables('StageState'))",
+                              "limit": {
+                                "count": 80,
+                                "timeout": "PT25M"
+                              },
+                              "runAfter": {
+                                "Stage_Receipt": [
+                                  "Succeeded"
+                                ]
+                              },
+                              "actions": {
+                                "Stage_Delay": {
+                                  "type": "Wait",
+                                  "inputs": {
+                                    "interval": {
+                                      "count": 15,
+                                      "unit": "Second"
+                                    }
+                                  },
+                                  "runAfter": {}
+                                },
+                                "Stage_Read": {
+                                  "type": "Http",
+                                  "inputs": {
+                                    "method": "GET",
+                                    "uri": "@concat('https://api.security.microsoft.com/api/machineactions/',encodeURIComponent(body('Stage_Post')?['id']))",
+                                    "retryPolicy": {
+                                      "type": "none"
+                                    },
+                                    "authentication": {
+                                      "type": "ManagedServiceIdentity",
+                                      "audience": "https://api.securitycenter.microsoft.com",
+                                      "identity": "@parameters('IdentityResourceId')"
+                                    }
+                                  },
+                                  "runAfter": {
+                                    "Stage_Delay": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs",
+                                        "outputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Stage_Set": {
+                                  "type": "SetVariable",
+                                  "inputs": {
+                                    "name": "StageState",
+                                    "value": "@if(and(equals(body('Stage_Read')?['id'],body('Stage_Post')?['id']),equals(body('Stage_Read')?['machineId'],parameters('MachineId'))),coalesce(body('Stage_Read')?['status'],'Unknown'),'Failed')"
+                                  },
+                                  "runAfter": {
+                                    "Stage_Read": [
+                                      "Succeeded"
+                                    ]
+                                  }
+                                }
+                              }
+                            },
+                            "Stage_CompletedCommands": {
+                              "type": "Query",
+                              "inputs": {
+                                "from": "@coalesce(body('Stage_Read')?['commands'],json('[]'))",
+                                "where": "@and(equals(item()?['index'],0),equals(item()?['commandStatus'],'Completed'),empty(item()?['errors']),equals(item()?['command']?['type'],'RunScript'))"
+                              },
+                              "runAfter": {
+                                "Stage_Poll": [
+                                  "Succeeded"
+                                ]
+                              }
+                            },
+                            "Stage_Check": {
+                              "type": "ParseJson",
+                              "inputs": {
+                                "content": {
+                                  "accepted": "@and(equals(variables('StageState'),'Succeeded'),equals(body('Stage_Read')?['type'],'LiveResponse'),equals(length(body('Stage_CompletedCommands')),1),equals(length(body('Stage_Read')?['commands']),1))",
+                                  "gate": "Stage_Check"
+                                },
+                                "schema": {
+                                  "type": "object",
+                                  "required": [
+                                    "accepted"
+                                  ],
+                                  "properties": {
+                                    "accepted": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        true
+                                      ]
+                                    }
+                                  }
+                                }
+                              },
+                              "runAfter": {
+                                "Stage_CompletedCommands": [
+                                  "Succeeded"
+                                ]
+                              }
+                            },
+                            "Stage_Link": {
+                              "type": "Http",
+                              "inputs": {
+                                "method": "GET",
+                                "uri": "@concat('https://api.security.microsoft.com/api/machineactions/',encodeURIComponent(body('Stage_Post')?['id']),'/GetLiveResponseResultDownloadLink(index=0)')",
+                                "retryPolicy": {
+                                  "type": "none"
+                                },
+                                "authentication": {
+                                  "type": "ManagedServiceIdentity",
+                                  "audience": "https://api.securitycenter.microsoft.com",
+                                  "identity": "@parameters('IdentityResourceId')"
+                                }
+                              },
+                              "runAfter": {
+                                "Stage_Check": [
+                                  "Succeeded"
+                                ]
+                              },
+                              "runtimeConfiguration": {
+                                "secureData": {
+                                  "properties": [
+                                    "inputs",
+                                    "outputs"
+                                  ]
+                                }
+                              }
+                            },
+                            "Stage_Source": {
+                              "type": "ParseJson",
+                              "inputs": {
+                                "content": {
+                                  "accepted": "@and(equals(uriScheme(body('Stage_Link')?['value']),'https'),equals(uriPort(body('Stage_Link')?['value']),443),contains(parameters('SourceBlobHosts'),toLower(uriHost(body('Stage_Link')?['value']))),not(contains(first(skip(split(body('Stage_Link')?['value'],'/'),2)),'@')),not(contains(body('Stage_Link')?['value'],'#')))",
+                                  "gate": "Stage_Source"
+                                },
+                                "schema": {
+                                  "type": "object",
+                                  "required": [
+                                    "accepted"
+                                  ],
+                                  "properties": {
+                                    "accepted": {
+                                      "type": "boolean",
+                                      "enum": [
+                                        true
+                                      ]
+                                    }
+                                  }
+                                }
+                              },
+                              "runAfter": {
+                                "Stage_Link": [
+                                  "Succeeded"
+                                ]
+                              }
+                            },
+                            "Stage_Download": {
+                              "type": "Http",
+                              "inputs": {
+                                "method": "GET",
+                                "uri": "@body('Stage_Link')?['value']",
+                                "retryPolicy": {
+                                  "type": "none"
+                                },
+                                "headers": {
+                                  "Range": "bytes=0-1048576"
+                                }
+                              },
+                              "runAfter": {
+                                "Stage_Source": [
+                                  "Succeeded"
+                                ]
+                              },
+                              "runtimeConfiguration": {
+                                "secureData": {
+                                  "properties": [
+                                    "inputs",
+                                    "outputs"
+                                  ]
+                                }
+                              }
+                            },
+                            "Stage_Decode": {
+                              "type": "JavaScriptCode",
+                              "inputs": {
+                                "code": "// Metadata only. Archive transport must never enter this decoder.\nfunction decodeOscarTranscript(body) {\n    \"use strict\";\n    var limit = 1048576;\n    var deadline = Date.now() + 3000;\n    function fail(message) { throw new Error(\"Oscar transcript: \" + message); }\n    function budget() {\n        if (Date.now() > deadline) { fail(\"decoder deadline exceeded\"); }\n    }\n    function base64(value) {\n        if (typeof value !== \"string\" || value.length > 1398104 ||\n            value.length % 4 !== 0 ||\n            !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) {\n            fail(\"binary encoding rejected\");\n        }\n        var alphabet = \"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/\";\n        var result = [];\n        for (var i = 0; i < value.length; i += 4) {\n            if ((i & 4095) === 0) { budget(); }\n            var a = alphabet.indexOf(value[i]);\n            var b = alphabet.indexOf(value[i + 1]);\n            var c = value[i + 2] === \"=\" ? 0 : alphabet.indexOf(value[i + 2]);\n            var d = value[i + 3] === \"=\" ? 0 : alphabet.indexOf(value[i + 3]);\n            if ((value[i + 2] === \"=\" && (b & 15) !== 0) ||\n                (value[i + 3] === \"=\" && value[i + 2] !== \"=\" && (c & 3) !== 0)) {\n                fail(\"noncanonical binary encoding\");\n            }\n            result.push((a << 2) | (b >>> 4));\n            if (value[i + 2] !== \"=\") { result.push(((b & 15) << 4) | (c >>> 2)); }\n            if (value[i + 3] !== \"=\") { result.push(((c & 3) << 6) | d); }\n        }\n        if (result.length > limit) { fail(\"transport size exceeded\"); }\n        return result;\n    }\n    function crc32(bytes, end) {\n        var table = [];\n        for (var i = 0; i < 256; i++) {\n            var item = i;\n            for (var j = 0; j < 8; j++) {\n                item = (item >>> 1) ^ ((item & 1) ? 0xedb88320 : 0);\n            }\n            table.push(item >>> 0);\n        }\n        var crc = 0xffffffff;\n        for (var n = 0; n < end; n++) {\n            if ((n & 4095) === 0) { budget(); }\n            crc = (crc >>> 8) ^ table[(crc ^ bytes[n]) & 255];\n        }\n        return (crc ^ 0xffffffff) >>> 0;\n    }\n    function gunzip(bytes) {\n        if (bytes.length < 18 || bytes[0] !== 31 || bytes[1] !== 139 || bytes[2] !== 8 ||\n            (bytes[3] & 224) !== 0) { fail(\"gzip header rejected\"); }\n        var flags = bytes[3];\n        var pos = 10;\n        var trailer = bytes.length - 8;\n        function need(count) {\n            if (pos + count > trailer) { fail(\"gzip header truncated\"); }\n        }\n        if (flags & 4) {\n            need(2);\n            var extra = bytes[pos] | (bytes[pos + 1] << 8);\n            pos += 2;\n            need(extra);\n            pos += extra;\n        }\n        for (var flag = 8; flag <= 16; flag *= 2) {\n            if (flags & flag) {\n                do { need(1); } while (bytes[pos++] !== 0);\n            }\n        }\n        if (flags & 2) {\n            need(2);\n            if ((crc32(bytes, pos) & 65535) !== (bytes[pos] | (bytes[pos + 1] << 8))) {\n                fail(\"gzip header checksum differs\");\n            }\n            pos += 2;\n        }\n        var bit = pos * 8;\n        function bits(count) {\n            if (bit + count > trailer * 8) { fail(\"deflate truncated\"); }\n            var value = 0;\n            for (var i = 0; i < count; i++, bit++) {\n                value |= ((bytes[bit >>> 3] >>> (bit & 7)) & 1) << i;\n            }\n            return value;\n        }\n        function tree(lengths, maximum, allowSingle) {\n            var counts = [];\n            var codes = [];\n            var map = Object.create(null);\n            for (var i = 0; i <= maximum; i++) { counts[i] = 0; }\n            var symbols = 0;\n            for (var s = 0; s < lengths.length; s++) {\n                var len = lengths[s];\n                if (len < 0 || len > maximum) { fail(\"code length rejected\"); }\n                if (len) { counts[len]++; symbols++; }\n            }\n            var left = 1;\n            for (var n = 1; n <= maximum; n++) {\n                left = (left << 1) - counts[n];\n                if (left < 0) { fail(\"oversubscribed Huffman tree\"); }\n            }\n            if (symbols === 0 || (left !== 0 && !(allowSingle && symbols === 1 && counts[1] === 1))) {\n                fail(\"incomplete Huffman tree\");\n            }\n            var code = 0;\n            for (var k = 1; k <= maximum; k++) {\n                code = (code + counts[k - 1]) << 1;\n                codes[k] = code;\n            }\n            for (var sym = 0; sym < lengths.length; sym++) {\n                var size = lengths[sym];\n                if (size) { map[(1 << size) + codes[size]++] = sym; }\n            }\n            return { map: map, max: maximum };\n        }\n        function symbol(t) {\n            var value = 0;\n            for (var length = 1; length <= t.max; length++) {\n                value = (value << 1) | bits(1);\n                var found = t.map[(1 << length) + value];\n                if (found !== undefined) { return found; }\n            }\n            fail(\"invalid Huffman symbol\");\n        }\n        var lengthBase = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];\n        var lengthExtra = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];\n        var distanceBase = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];\n        var distanceExtra = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];\n        var out = [];\n        var finalBlock;\n        do {\n            budget();\n            finalBlock = bits(1);\n            var type = bits(2);\n            if (type === 0) {\n                bit = (bit + 7) & ~7;\n                var stored = bits(16);\n                if ((stored ^ 65535) !== bits(16)) { fail(\"stored block length differs\"); }\n                if (out.length + stored > limit) { fail(\"decoded size exceeded\"); }\n                for (var st = 0; st < stored; st++) { out.push(bits(8)); }\n                continue;\n            }\n            if (type === 3) { fail(\"reserved deflate block\"); }\n            var literals = [];\n            var distances = [];\n            var literalTree;\n            var distanceTree;\n            if (type === 1) {\n                for (var f = 0; f < 288; f++) {\n                    literals.push(f < 144 ? 8 : f < 256 ? 9 : f < 280 ? 7 : 8);\n                }\n                for (var fd = 0; fd < 32; fd++) { distances.push(5); }\n                literalTree = tree(literals, 15, true);\n                distanceTree = tree(distances, 15, true);\n            } else {\n                var nl = bits(5) + 257;\n                var nd = bits(5) + 1;\n                var nc = bits(4) + 4;\n                if (nl > 286 || nd > 30) { fail(\"dynamic alphabet rejected\"); }\n                var order = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];\n                var codeLengths = [];\n                for (var cl = 0; cl < 19; cl++) { codeLengths[cl] = 0; }\n                for (var ci = 0; ci < nc; ci++) { codeLengths[order[ci]] = bits(3); }\n                var codeTree = tree(codeLengths, 7, false);\n                var all = [];\n                while (all.length < nl + nd) {\n                    var cs = symbol(codeTree);\n                    if (cs < 16) { all.push(cs); }\n                    else {\n                        if (cs === 16 && all.length === 0) { fail(\"repeat lacks predecessor\"); }\n                        var repeat = cs === 16 ? bits(2) + 3 : cs === 17 ? bits(3) + 3 : bits(7) + 11;\n                        var repeated = cs === 16 ? all[all.length - 1] : 0;\n                        if (all.length + repeat > nl + nd) { fail(\"code repeat overflow\"); }\n                        while (repeat--) { all.push(repeated); }\n                    }\n                }\n                literals = all.slice(0, nl);\n                distances = all.slice(nl);\n                if (!literals[256]) { fail(\"missing end marker\"); }\n                literalTree = tree(literals, 15, true);\n                // An absent distance alphabet is valid only for literal only data.\n                distanceTree = distances.some(function (v) { return v !== 0; }) ? tree(distances, 15, true) : null;\n            }\n            for (;;) {\n                if ((out.length & 4095) === 0) { budget(); }\n                var ls = symbol(literalTree);\n                if (ls === 256) { break; }\n                if (ls < 256) {\n                    if (out.length >= limit) { fail(\"decoded size exceeded\"); }\n                    out.push(ls);\n                } else {\n                    if (ls > 285 || distanceTree === null) { fail(\"length symbol rejected\"); }\n                    var run = lengthBase[ls - 257] + bits(lengthExtra[ls - 257]);\n                    var ds = symbol(distanceTree);\n                    if (ds > 29) { fail(\"distance symbol rejected\"); }\n                    var distance = distanceBase[ds] + bits(distanceExtra[ds]);\n                    if (distance > out.length || out.length + run > limit) { fail(\"back reference rejected\"); }\n                    while (run--) { out.push(out[out.length - distance]); }\n                }\n            }\n        } while (!finalBlock);\n        if (Math.ceil(bit / 8) !== trailer) { fail(\"trailing or concatenated gzip data\"); }\n        function word(offset) {\n            return (bytes[offset] | (bytes[offset + 1] << 8) |\n                (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0;\n        }\n        if (word(trailer + 4) !== out.length || word(trailer) !== crc32(out, out.length)) {\n            fail(\"gzip checksum or length differs\");\n        }\n        return out;\n    }\n    function utf8(bytes) {\n        var parts = [];\n        for (var i = 0; i < bytes.length;) {\n            if ((i & 4095) === 0) { budget(); }\n            var first = bytes[i++];\n            var needed = first < 128 ? 0 : first >= 194 && first <= 223 ? 1 :\n                first >= 224 && first <= 239 ? 2 : first >= 240 && first <= 244 ? 3 : -1;\n            if (needed < 0 || i + needed > bytes.length) { fail(\"invalid UTF8\"); }\n            var cp = first & (needed === 0 ? 127 : needed === 1 ? 31 : needed === 2 ? 15 : 7);\n            for (var c = 0; c < needed; c++) {\n                var next = bytes[i++];\n                if ((next & 192) !== 128) { fail(\"invalid UTF8\"); }\n                cp = (cp << 6) | (next & 63);\n            }\n            if ((needed === 1 && cp < 128) || (needed === 2 && cp < 2048) ||\n                (needed === 3 && cp < 65536) || cp > 1114111 ||\n                (cp >= 55296 && cp <= 57343)) { fail(\"invalid UTF8\"); }\n            if (cp <= 65535) { parts.push(String.fromCharCode(cp)); }\n            else {\n                cp -= 65536;\n                parts.push(String.fromCharCode(55296 + (cp >>> 10), 56320 + (cp & 1023)));\n            }\n        }\n        return parts.join(\"\");\n    }\n    var wrapper;\n    if (body && typeof body === \"object\" && !Array.isArray(body) &&\n        typeof body.$content === \"string\") {\n        var binary = base64(body.$content);\n        var decoded = binary[0] === 31 && binary[1] === 139 ? gunzip(binary) : binary;\n        wrapper = JSON.parse(utf8(decoded).replace(/^\\uFEFF/, \"\"));\n    } else if (typeof body === \"string\") {\n        if (body.length > limit) { fail(\"text size exceeded\"); }\n        wrapper = JSON.parse(body.replace(/^\\uFEFF/, \"\"));\n    } else { wrapper = body; }\n    if (!wrapper || typeof wrapper !== \"object\" || Array.isArray(wrapper) ||\n        wrapper.exit_code !== 0 || typeof wrapper.script_errors !== \"string\" ||\n        wrapper.script_errors.trim() !== \"\" || typeof wrapper.script_output !== \"string\" ||\n        wrapper.script_output.length > limit) { fail(\"script failure or wrapper rejected\"); }\n    var candidates = wrapper.script_output.split(/\\r\\n|\\n|\\r/).filter(function (line) {\n        var trimmed = line.trim();\n        return trimmed[0] === \"{\" && trimmed[trimmed.length - 1] === \"}\";\n    });\n    if (candidates.length !== 1 || candidates[0].length > 65536) { fail(\"expected one bounded JSON object\"); }\n    var result = JSON.parse(candidates[0]);\n    if (!result || typeof result !== \"object\" || Array.isArray(result)) { fail(\"result object rejected\"); }\n    budget();\n    return result;\n}\n\nreturn decodeOscarTranscript(workflowContext.actions['Stage_Download'].outputs.body);",
+                                "explicitDependencies": {
+                                  "actions": [
+                                    "Stage_Download"
+                                  ]
+                                }
+                              },
+                              "runAfter": {
+                                "Stage_Download": [
+                                  "Succeeded"
+                                ]
+                              }
+                            },
+                            "Stage_context": {
+                              "type": "Compose",
+                              "inputs": {
+                                "original": "@variables('Manifest')?['artifacts'][sub(items('Originals'),1)]",
+                                "part": "@items('Originals')"
+                              },
+                              "runAfter": {
+                                "Stage_Decode": [
+                                  "Succeeded"
+                                ]
+                              }
+                            },
+                            "Validate_stage": {
+                              "type": "JavaScriptCode",
+                              "inputs": {
+                                "code": "/* Metadata contracts only. No transport decoder and no archive byte processing. */\nfunction validateOscarStatus(value, job, device) {\n    if (!value || value.jobId !== job || String(value.device).toLowerCase() !== device.toLowerCase() ||\n        value.mode !== \"Real\") throw Error(\"StatusIdentityRejected\");\n    if ([\"Failed\", \"Partial\", \"TimedOut\", \"Cancelled\"].indexOf(value.collectionState) >= 0 ||\n        value.failureCode) throw Error(\"CollectionFailed\");\n    if (value.collectionState !== \"Collected\") {\n        if ([\"Requested\", \"Running\"].indexOf(value.collectionState) < 0) throw Error(\"UnknownCollectionState\");\n        return value;\n    }\n    if (value.rootProcessExitCode !== 0 || value.lrRetrievalEligible !== true ||\n        !Array.isArray(value.partialFiles) || value.partialFiles.length !== 0 ||\n        !Array.isArray(value.artifacts) || value.artifacts.length < 1 || value.artifacts.length > 32)\n        throw Error(\"ManifestRejected\");\n    var stem = null;\n    var names = {};\n    value.artifacts.forEach(function (part, position) {\n        var match = /^(.+)_([A-Fa-f0-9]{40})\\.7z\\.([0-9]{3})$/.exec(part.name);\n        if (!match || Number(match[3]) !== position + 1 || names[part.name] ||\n            !Number.isSafeInteger(part.lengthBytes) || part.lengthBytes < 1 ||\n            part.lengthBytes > 2147483648 || !/^[A-Fa-f0-9]{64}$/.test(part.sha256) ||\n            part.localPath !== \"C:\\\\ProgramData\\\\OscarLR\\\\\" + job + \"\\\\collected\\\\\" + part.name ||\n            /[^A-Za-z0-9_.-]/.test(part.name)) throw Error(\"OriginalPartRejected\");\n        if (stem !== null && stem !== match[1]) throw Error(\"OriginalCaseMismatch\");\n        stem = match[1];\n        names[part.name] = true;\n    });\n    return value;\n}\n\nfunction validateOscarStage(value, original, job, device, partNumber) {\n    if (!value || value.jobId !== job || String(value.device).toLowerCase() !== device.toLowerCase() ||\n        value.part !== partNumber || value.state !== \"ChunksStaged\" || value.originalHashVerified !== true ||\n        value.originalName !== original.name || value.originalLengthBytes !== original.lengthBytes ||\n        String(value.originalSha256).toLowerCase() !== original.sha256.toLowerCase() ||\n        !Array.isArray(value.chunks) || value.chunks.length !== Math.ceil(original.lengthBytes / 134217728))\n        throw Error(\"StageIdentityRejected\");\n    var offset = 0;\n    value.chunks.forEach(function (chunk, index) {\n        var expected = Math.min(134217728, original.lengthBytes - offset);\n        var name = \"part\" + (\"000\" + partNumber).slice(-3) + \".chunk\" + (\"000\" + index).slice(-3) + \".bin\";\n        if (chunk.index !== index || chunk.offsetBytes !== offset || chunk.lengthBytes !== expected ||\n            !/^[A-Fa-f0-9]{64}$/.test(chunk.sha256) ||\n            chunk.localPath !== \"C:\\\\ProgramData\\\\OscarLR\\\\\" + job + \"\\\\transport128\\\\\" + name)\n            throw Error(\"ChunkManifestRejected\");\n        offset += expected;\n    });\n    if (offset !== original.lengthBytes) throw Error(\"ChunkCoverageRejected\");\n    return value;\n}\n\nvar c=workflowContext.actions['Stage_context'].outputs;return validateOscarStage(workflowContext.actions['Stage_Decode'].outputs,c.original,workflowContext.trigger.outputs.body.jobId,workflowContext.actions['Read_device'].outputs.body.computerDnsName,c.part);",
+                                "explicitDependencies": {
+                                  "actions": [
+                                    "Stage_context",
+                                    "Stage_Decode",
+                                    "Read_device"
+                                  ],
+                                  "includeTrigger": true
+                                }
+                              },
+                              "runAfter": {
+                                "Stage_context": [
+                                  "Succeeded"
+                                ]
+                              }
+                            },
+                            "Chunks": {
+                              "type": "Foreach",
+                              "foreach": "@outputs('Validate_stage')?['chunks']",
+                              "operationOptions": "Sequential",
+                              "runAfter": {
+                                "Validate_stage": [
+                                  "Succeeded"
+                                ]
+                              },
+                              "actions": {
+                                "Chunk_Reset": {
+                                  "type": "SetVariable",
+                                  "inputs": {
+                                    "name": "ChunkState",
+                                    "value": "Pending"
+                                  },
+                                  "runAfter": {}
+                                },
+                                "Chunk_Post": {
+                                  "type": "Http",
+                                  "inputs": {
+                                    "method": "POST",
+                                    "uri": "@concat('https://api.security.microsoft.com/api/machines/',parameters('MachineId'),'/runliveresponse')",
+                                    "retryPolicy": {
+                                      "type": "none"
+                                    },
+                                    "authentication": {
+                                      "type": "ManagedServiceIdentity",
+                                      "audience": "https://api.securitycenter.microsoft.com",
+                                      "identity": "@parameters('IdentityResourceId')"
+                                    },
+                                    "body": {
+                                      "Comment": "@concat('Oscar Chunk ',body('Admission_schema')?['jobId'])",
+                                      "Commands": [
+                                        {
+                                          "type": "GetFile",
+                                          "params": [
+                                            {
+                                              "key": "Path",
+                                              "value": "@items('Chunks')?['localPath']"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "runAfter": {
+                                    "Chunk_Reset": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs",
+                                        "outputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Chunk_Uncertain": {
+                                  "type": "ParseJson",
+                                  "inputs": {
+                                    "content": {
+                                      "code": "NeedsReconciliation",
+                                      "message": "Uncertain LR POST. Preserve admission. No automatic POST replay."
+                                    },
+                                    "schema": {
+                                      "type": "object",
+                                      "required": [
+                                        "_deliberately_missing_failure_gate"
+                                      ]
+                                    }
+                                  },
+                                  "runAfter": {
+                                    "Chunk_Post": [
+                                      "Failed",
+                                      "TimedOut"
+                                    ]
+                                  }
+                                },
+                                "Chunk_Receipt": {
+                                  "type": "Http",
+                                  "inputs": {
+                                    "method": "PUT",
+                                    "uri": "@concat(parameters('BlobEndpoint'),parameters('AdmissionContainer'),'/getfile/',body('Admission_schema')?['jobId'],'/',string(items('Originals')),'/',string(items('Chunks')?['index']),'.json')",
+                                    "retryPolicy": {
+                                      "type": "none"
+                                    },
+                                    "authentication": {
+                                      "type": "ManagedServiceIdentity",
+                                      "audience": "https://storage.azure.com/",
+                                      "identity": "@parameters('IdentityResourceId')"
+                                    },
+                                    "body": {
+                                      "jobId": "@body('Admission_schema')?['jobId']",
+                                      "machineId": "@parameters('MachineId')",
+                                      "actionId": "@body('Chunk_Post')?['id']",
+                                      "runId": "@workflow().run.name",
+                                      "stage": "Chunk"
+                                    },
+                                    "headers": {
+                                      "x-ms-version": "2023-11-03",
+                                      "x-ms-blob-type": "BlockBlob",
+                                      "If-None-Match": "*",
+                                      "Content-Type": "application/json"
+                                    }
+                                  },
+                                  "runAfter": {
+                                    "Chunk_Post": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs",
+                                        "outputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Chunk_Poll": {
+                                  "type": "Until",
+                                  "expression": "@contains(createArray('Succeeded','Failed','Cancelled','TimeOut'),variables('ChunkState'))",
+                                  "limit": {
+                                    "count": 80,
+                                    "timeout": "PT25M"
+                                  },
+                                  "runAfter": {
+                                    "Chunk_Receipt": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "actions": {
+                                    "Chunk_Delay": {
+                                      "type": "Wait",
+                                      "inputs": {
+                                        "interval": {
+                                          "count": 15,
+                                          "unit": "Second"
+                                        }
+                                      },
+                                      "runAfter": {}
+                                    },
+                                    "Chunk_Read": {
+                                      "type": "Http",
+                                      "inputs": {
+                                        "method": "GET",
+                                        "uri": "@concat('https://api.security.microsoft.com/api/machineactions/',encodeURIComponent(body('Chunk_Post')?['id']))",
+                                        "retryPolicy": {
+                                          "type": "none"
+                                        },
+                                        "authentication": {
+                                          "type": "ManagedServiceIdentity",
+                                          "audience": "https://api.securitycenter.microsoft.com",
+                                          "identity": "@parameters('IdentityResourceId')"
+                                        }
+                                      },
+                                      "runAfter": {
+                                        "Chunk_Delay": [
+                                          "Succeeded"
+                                        ]
+                                      },
+                                      "runtimeConfiguration": {
+                                        "secureData": {
+                                          "properties": [
+                                            "inputs",
+                                            "outputs"
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    "Chunk_Set": {
+                                      "type": "SetVariable",
+                                      "inputs": {
+                                        "name": "ChunkState",
+                                        "value": "@if(and(equals(body('Chunk_Read')?['id'],body('Chunk_Post')?['id']),equals(body('Chunk_Read')?['machineId'],parameters('MachineId'))),coalesce(body('Chunk_Read')?['status'],'Unknown'),'Failed')"
+                                      },
+                                      "runAfter": {
+                                        "Chunk_Read": [
+                                          "Succeeded"
+                                        ]
+                                      }
+                                    }
+                                  }
+                                },
+                                "Chunk_CompletedCommands": {
+                                  "type": "Query",
+                                  "inputs": {
+                                    "from": "@coalesce(body('Chunk_Read')?['commands'],json('[]'))",
+                                    "where": "@and(equals(item()?['index'],0),equals(item()?['commandStatus'],'Completed'),empty(item()?['errors']),equals(item()?['command']?['type'],'GetFile'))"
+                                  },
+                                  "runAfter": {
+                                    "Chunk_Poll": [
+                                      "Succeeded"
+                                    ]
+                                  }
+                                },
+                                "Chunk_Check": {
+                                  "type": "ParseJson",
+                                  "inputs": {
+                                    "content": {
+                                      "accepted": "@and(equals(variables('ChunkState'),'Succeeded'),equals(body('Chunk_Read')?['type'],'LiveResponse'),equals(length(body('Chunk_CompletedCommands')),1),equals(length(body('Chunk_Read')?['commands']),1))",
+                                      "gate": "Chunk_Check"
+                                    },
+                                    "schema": {
+                                      "type": "object",
+                                      "required": [
+                                        "accepted"
+                                      ],
+                                      "properties": {
+                                        "accepted": {
+                                          "type": "boolean",
+                                          "enum": [
+                                            true
+                                          ]
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "runAfter": {
+                                    "Chunk_CompletedCommands": [
+                                      "Succeeded"
+                                    ]
+                                  }
+                                },
+                                "Copy_transport": {
+                                  "type": "Http",
+                                  "inputs": {
+                                    "method": "POST",
+                                    "uri": "@parameters('CopyWorkflowUrl')",
+                                    "retryPolicy": {
+                                      "type": "none"
+                                    },
+                                    "authentication": {
+                                      "type": "ManagedServiceIdentity",
+                                      "audience": "https://management.core.windows.net/",
+                                      "identity": "@parameters('IdentityResourceId')"
+                                    },
+                                    "body": {
+                                      "actionId": "@body('Chunk_Post')?['id']",
+                                      "commandIndex": 0
+                                    }
+                                  },
+                                  "runAfter": {
+                                    "Chunk_Check": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs",
+                                        "outputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Validate_copy": {
+                                  "type": "ParseJson",
+                                  "inputs": {
+                                    "content": {
+                                      "accepted": "@and(equals(body('Copy_transport')?['status'],'transport-copy-complete'),equals(body('Copy_transport')?['actionId'],body('Chunk_Post')?['id']),equals(body('Copy_transport')?['commandIndex'],0),equals(body('Copy_transport')?['originalIntegrityVerified'],false),equals(body('Copy_transport')?['blobUri'],concat(parameters('CopyBlobEndpoint'),parameters('CopyContainer'),'/',body('Chunk_Post')?['id'],'/0.mde-download')),greater(body('Copy_transport')?['transportBytes'],0))",
+                                      "gate": "Validate_copy"
+                                    },
+                                    "schema": {
+                                      "type": "object",
+                                      "required": [
+                                        "accepted"
+                                      ],
+                                      "properties": {
+                                        "accepted": {
+                                          "type": "boolean",
+                                          "enum": [
+                                            true
+                                          ]
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "runAfter": {
+                                    "Copy_transport": [
+                                      "Succeeded"
+                                    ]
+                                  }
+                                },
+                                "Save_copy_receipt": {
+                                  "type": "Http",
+                                  "inputs": {
+                                    "method": "PUT",
+                                    "uri": "@concat(parameters('BlobEndpoint'),parameters('AdmissionContainer'),'/copies/',body('Admission_schema')?['jobId'],'/',string(items('Originals')),'/',string(items('Chunks')?['index']),'.json')",
+                                    "retryPolicy": {
+                                      "type": "none"
+                                    },
+                                    "authentication": {
+                                      "type": "ManagedServiceIdentity",
+                                      "audience": "https://storage.azure.com/",
+                                      "identity": "@parameters('IdentityResourceId')"
+                                    },
+                                    "body": {
+                                      "jobId": "@body('Admission_schema')?['jobId']",
+                                      "original": "@outputs('Stage_context')?['original']",
+                                      "chunk": "@items('Chunks')",
+                                      "copy": "@body('Copy_transport')",
+                                      "endpointOriginalHashVerified": true,
+                                      "independentOriginalHashVerified": false
+                                    },
+                                    "headers": {
+                                      "x-ms-version": "2023-11-03",
+                                      "x-ms-blob-type": "BlockBlob",
+                                      "If-None-Match": "*",
+                                      "Content-Type": "application/json"
+                                    }
+                                  },
+                                  "runAfter": {
+                                    "Validate_copy": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs",
+                                        "outputs"
+                                      ]
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "Mail_gate": {
+                          "type": "ParseJson",
+                          "inputs": {
+                            "content": {
+                              "accepted": "@and(parameters('MailEnabled'),parameters('MailSenderVerified'),not(empty(parameters('ApprovedRecipient'))))",
+                              "gate": "Mail_gate"
+                            },
+                            "schema": {
+                              "type": "object",
+                              "required": [
+                                "accepted"
+                              ],
+                              "properties": {
+                                "accepted": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              }
+                            }
+                          },
+                          "runAfter": {
+                            "Originals": [
+                              "Succeeded"
+                            ]
+                          }
+                        },
+                        "Send_completion": {
+                          "type": "ApiConnection",
+                          "inputs": {
+                            "host": {
+                              "connection": {
+                                "name": "@parameters('$connections')['office365']['connectionId']"
+                              }
+                            },
+                            "method": "post",
+                            "path": "/v2/Mail",
+                            "body": {
+                              "To": "@parameters('ApprovedRecipient')",
+                              "Subject": "@concat('Oscar private transport complete [',body('Admission_schema')?['jobId'],']')",
+                              "Body": "@concat('<p>Oscar job ',body('Admission_schema')?['jobId'],' on ',parameters('ExpectedComputerName'),': all manifest chunks returned successful private copy receipts.</p><p>Endpoint original hashes and staging hashes were checked. Independent decoded original hash audit has NOT been performed. This notification is not proof of mail delivery or archive content validation.</p><p>Use your approved analyst identity to read the private admission container copies/',body('Admission_schema')?['jobId'],'/ receipts. Private object links are also recorded by the existing copy workflow on the configured incident.</p><p>Original endpoint evidence remains preserved. No automatic deletion is configured.</p>')",
+                              "Importance": "Normal"
+                            },
+                            "retryPolicy": {
+                              "type": "none"
+                            }
+                          },
+                          "runAfter": {
+                            "Mail_gate": [
+                              "Succeeded"
+                            ]
+                          },
+                          "runtimeConfiguration": {
+                            "secureData": {
+                              "properties": [
+                                "inputs",
+                                "outputs"
+                              ]
+                            }
+                          }
+                        },
+                        "Mail_uncertain": {
+                          "type": "Terminate",
+                          "inputs": {
+                            "runStatus": "Failed",
+                            "runError": {
+                              "code": "NeedsReconciliation",
+                              "message": "Mail submission failed or timed out. Do not automatically resend or redispatch."
+                            }
+                          },
+                          "runAfter": {
+                            "Send_completion": [
+                              "Failed",
+                              "TimedOut"
+                            ]
+                          }
+                        },
+                        "Record_mail_acceptance": {
+                          "type": "Http",
+                          "inputs": {
+                            "method": "PUT",
+                            "uri": "@concat(parameters('BlobEndpoint'),parameters('AdmissionContainer'),'/notification/',body('Admission_schema')?['jobId'],'.json')",
+                            "retryPolicy": {
+                              "type": "none"
+                            },
+                            "authentication": {
+                              "type": "ManagedServiceIdentity",
+                              "audience": "https://storage.azure.com/",
+                              "identity": "@parameters('IdentityResourceId')"
+                            },
+                            "body": {
+                              "jobId": "@body('Admission_schema')?['jobId']",
+                              "state": "ConnectorAccepted",
+                              "delivered": false,
+                              "independentOriginalHashVerified": false,
+                              "runId": "@workflow().run.name"
+                            },
+                            "headers": {
+                              "x-ms-version": "2023-11-03",
+                              "x-ms-blob-type": "BlockBlob",
+                              "If-None-Match": "*",
+                              "Content-Type": "application/json"
+                            }
+                          },
+                          "runAfter": {
+                            "Send_completion": [
+                              "Succeeded"
+                            ]
+                          },
+                          "runtimeConfiguration": {
+                            "secureData": {
+                              "properties": [
+                                "inputs",
+                                "outputs"
+                              ]
+                            }
+                          }
+                        },
+                        "Finish_acceptance_only": {
+                          "type": "Terminate",
+                          "inputs": {
+                            "runStatus": "Succeeded"
+                          },
+                          "runAfter": {
+                            "Record_mail_acceptance": [
+                              "Succeeded"
+                            ]
+                          }
+                        }
+                      },
+                      "else": {
+                        "actions": {
+                          "Launch_rejected": {
+                            "type": "Terminate",
+                            "inputs": {
+                              "runStatus": "Failed",
+                              "runError": {
+                                "code": "LaunchNotConfirmed",
+                                "message": "Action did not complete cleanly. Preserve admission and reconcile. Never redispatch."
+                              }
+                            },
+                            "runAfter": {}
+                          }
+                        }
+                      },
+                      "runAfter": {
+                        "Poll_launch": [
+                          "Succeeded"
+                        ]
+                      }
+                    }
+                  },
+                  "else": {
+                    "actions": {
+                      "Device_rejected": {
+                        "type": "Terminate",
+                        "inputs": {
+                          "runStatus": "Failed",
+                          "runError": {
+                            "code": "PinnedDeviceMismatch",
+                            "message": "No endpoint launch permitted."
+                          }
+                        },
+                        "runAfter": {}
+                      }
+                    }
+                  },
+                  "runAfter": {
+                    "Read_device": [
+                      "Succeeded"
+                    ]
+                  }
+                }
+              },
+              "else": {
+                "actions": {
+                  "Admission_rejected": {
+                    "type": "Terminate",
+                    "inputs": {
+                      "runStatus": "Failed",
+                      "runError": {
+                        "code": "AdmissionRejected",
+                        "message": "Lowercase 32 hex job ID and reviewed collector arguments required."
+                      }
+                    },
+                    "runAfter": {}
+                  }
+                }
+              },
+              "runAfter": {
+                "Initialize_state": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "outputs": {}
+        },
+        "integrationAccount": "[if(empty(parameters('IntegrationAccountResourceId')), json('null'), createObject('id', parameters('IntegrationAccountResourceId')))]"
+      }
+    }
+  ],
+  "metadata": {
+    "preparationStatus": "Blocked_NotDeployable",
+    "blockers": [
+      {
+        "action": "Status_Decode",
+        "characters": 12401,
+        "limit": 1024,
+        "code": "ConsumptionInlineCodeSizeExceeded"
+      },
+      {
+        "action": "Validate_status",
+        "characters": 3247,
+        "limit": 1024,
+        "code": "ConsumptionInlineCodeSizeExceeded"
+      },
+      {
+        "action": "Stage_Decode",
+        "characters": 12400,
+        "limit": 1024,
+        "code": "ConsumptionInlineCodeSizeExceeded"
+      },
+      {
+        "action": "Validate_stage",
+        "characters": 3318,
+        "limit": 1024,
+        "code": "ConsumptionInlineCodeSizeExceeded"
+      }
+    ],
+    "source": "https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-limits-and-config#inline-code-action-limits",
+    "admissionInhibited": true
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "version": "2.0",
+  "functionTimeout": "02:00:00",
+  "logging": {
+    "logLevel": {
+      "default": "Warning",
+      "Host.Results": "Warning",
+      "Function": "Warning",
+      "azure": "Error"
+    }
+  },
+  "extensions": {
+    "queues": {
+      "batchSize": 1,
+      "newBatchThreshold": 0,
+      "maxDequeueCount": 3,
+      "visibilityTimeout": "00:02:00",
+      "messageEncoding": "base64"
+    }
+  },
+  "extensionBundle": {
+    "id": "Microsoft.Azure.Functions.ExtensionBundle",
+    "version": "[4.*, 5.0.0)"
+  }
+}

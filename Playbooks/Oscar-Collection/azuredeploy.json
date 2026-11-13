@@ -1,0 +1,1495 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "WorkflowPrefix": {
+      "type": "string",
+      "defaultValue": "Oscar-Collection"
+    },
+    "Location": {
+      "type": "string",
+      "defaultValue": "eastus"
+    },
+    "StorageAccount": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "RequestContainer": {
+      "type": "string",
+      "defaultValue": "oscar-requests",
+      "allowedValues": [
+        "oscar-requests"
+      ]
+    },
+    "PinnedMachineId": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "PinnedDeviceName": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "PinnedWorkspaceArmId": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "SmokeMode": {
+      "type": "bool",
+      "defaultValue": false
+    },
+    "SmokeExistingJobId": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "SmokeXdrIncidentId": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "SmokeXdrAlertId": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "SmokeSentinelIncidentArmId": {
+      "type": "string",
+      "defaultValue": ""
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Web/connections",
+      "apiVersion": "2016-06-01",
+      "name": "[concat(parameters('WorkflowPrefix'), '-Incident', '-sentinel')]",
+      "location": "[parameters('Location')]",
+      "kind": "V1",
+      "properties": {
+        "displayName": "[concat(parameters('WorkflowPrefix'), '-Incident', '-sentinel')]",
+        "customParameterValues": {},
+        "parameterValueType": "Alternative",
+        "api": {
+          "id": "[concat('/subscriptions/', subscription().subscriptionId, '/providers/Microsoft.Web/locations/', parameters('Location'), '/managedApis/azuresentinel')]"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[concat(parameters('WorkflowPrefix'), '-Incident')]",
+      "location": "[parameters('Location')]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/connections', concat(parameters('WorkflowPrefix'), '-Incident', '-sentinel'))]"
+      ],
+      "tags": {
+        "purpose": "Oscar scoped request enqueue",
+        "environment": "lab"
+      },
+      "properties": {
+        "state": "Disabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "StorageAccount": {
+              "type": "String"
+            },
+            "RequestContainer": {
+              "type": "String"
+            },
+            "PinnedMachineId": {
+              "type": "String"
+            },
+            "PinnedDeviceName": {
+              "type": "String"
+            },
+            "PinnedWorkspaceArmId": {
+              "type": "String"
+            },
+            "SmokeMode": {
+              "type": "Bool"
+            },
+            "SmokeExistingJobId": {
+              "type": "String"
+            },
+            "SmokeXdrIncidentId": {
+              "type": "String"
+            },
+            "SmokeXdrAlertId": {
+              "type": "String"
+            },
+            "SmokeSentinelIncidentArmId": {
+              "type": "String"
+            },
+            "$connections": {
+              "type": "Object",
+              "defaultValue": {}
+            }
+          },
+          "triggers": {
+            "Microsoft_Sentinel_incident": {
+              "type": "ApiConnectionWebhook",
+              "inputs": {
+                "body": {
+                  "callback_url": "@{listCallbackUrl()}"
+                },
+                "host": {
+                  "connection": {
+                    "name": "@parameters('$connections')['azuresentinel']['connectionId']"
+                  }
+                },
+                "path": "/incident-creation"
+              },
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "inputs",
+                    "outputs"
+                  ]
+                }
+              }
+            }
+          },
+          "actions": {
+            "Origin_Entities": {
+              "type": "Compose",
+              "inputs": "@coalesce(triggerBody()?['object']?['properties']?['relatedEntities'], json('[]'))",
+              "runAfter": {},
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "inputs"
+                  ]
+                }
+              }
+            },
+            "Host_Entities": {
+              "type": "Query",
+              "inputs": {
+                "from": "@outputs('Origin_Entities')",
+                "where": "@equals(toLower(string(coalesce(item()?['kind'], item()?['Type'], item()?['type'], ''))), 'host')"
+              },
+              "runAfter": {
+                "Origin_Entities": [
+                  "Succeeded"
+                ]
+              },
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "inputs",
+                    "outputs"
+                  ]
+                }
+              }
+            },
+            "Exactly_One_Host": {
+              "type": "If",
+              "expression": "@equals(length(body('Host_Entities')),1)",
+              "actions": {
+                "Selected_HostName": {
+                  "type": "Compose",
+                  "inputs": "@coalesce(first(body('Host_Entities'))?['properties']?['hostName'], first(body('Host_Entities'))?['properties']?['HostName'], first(body('Host_Entities'))?['HostName'], first(body('Host_Entities'))?['hostName'], '')",
+                  "runAfter": {},
+                  "runtimeConfiguration": {
+                    "secureData": {
+                      "properties": [
+                        "inputs"
+                      ]
+                    }
+                  }
+                },
+                "Selected_MachineId": {
+                  "type": "Compose",
+                  "inputs": "@coalesce(first(body('Host_Entities'))?['properties']?['mdeDeviceId'], first(body('Host_Entities'))?['properties']?['additionalData']?['MdatpDeviceId'], first(body('Host_Entities'))?['properties']?['additionalData']?['MdeDeviceId'], first(body('Host_Entities'))?['MdatpDeviceId'], first(body('Host_Entities'))?['mdeDeviceId'], '')",
+                  "runAfter": {},
+                  "runtimeConfiguration": {
+                    "secureData": {
+                      "properties": [
+                        "inputs"
+                      ]
+                    }
+                  }
+                },
+                "Pinned_Target_Check": {
+                  "type": "If",
+                  "expression": "@and(not(empty(parameters('PinnedMachineId'))),not(empty(parameters('PinnedDeviceName'))),equals(toLower(outputs('Selected_HostName')),toLower(parameters('PinnedDeviceName'))),or(empty(outputs('Selected_MachineId')),equals(toLower(outputs('Selected_MachineId')),toLower(parameters('PinnedMachineId')))))",
+                  "actions": {
+                    "Origin_Check": {
+                      "type": "If",
+                      "expression": "@not(empty(triggerBody()?['object']?['id']))",
+                      "actions": {
+                        "Smoke_Configuration_Check": {
+                          "type": "If",
+                          "expression": "@or(not(parameters('SmokeMode')),and(equals(length(parameters('SmokeExistingJobId')),32),not(empty(parameters('SmokeXdrIncidentId'))),not(empty(parameters('SmokeXdrAlertId'))),not(empty(parameters('SmokeSentinelIncidentArmId'))),and(equals(toLower(string(triggerBody()?['object']?['id'])),toLower(parameters('SmokeSentinelIncidentArmId'))),equals(string(triggerBody()?['object']?['properties']?['providerIncidentId']),parameters('SmokeXdrIncidentId')),contains(createArray('microsoft xdr','microsoft 365 defender'),toLower(string(triggerBody()?['object']?['properties']?['providerName']))))))",
+                          "actions": {
+                            "Request_Guard": {
+                              "type": "If",
+                              "expression": "@and(lessOrEquals(length(concat(workflow().id, '/runs/', workflow().run.name)),1024),lessOrEquals(length(workflow().run.name),180))",
+                              "actions": {
+                                "Origin_Xdr": {
+                                  "type": "Compose",
+                                  "inputs": "@if(and(contains(createArray('microsoft xdr','microsoft 365 defender'),toLower(string(coalesce(triggerBody()?['object']?['properties']?['providerName'],'')))),not(empty(triggerBody()?['object']?['properties']?['providerIncidentId']))),setProperty(setProperty(json('{}'),'sentinelIncidentArmId',string(triggerBody()?['object']?['id'])),'incidentId',string(triggerBody()?['object']?['properties']?['providerIncidentId'])),setProperty(json('{}'),'sentinelIncidentArmId',string(triggerBody()?['object']?['id'])))",
+                                  "runAfter": {},
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Origin_Envelope": {
+                                  "type": "Compose",
+                                  "inputs": {
+                                    "schemaVersion": 1,
+                                    "requestId": "@concat(workflow().id, '/runs/', workflow().run.name)",
+                                    "source": "incident",
+                                    "device": {
+                                      "machineId": "@parameters('PinnedMachineId')",
+                                      "name": "@parameters('PinnedDeviceName')"
+                                    },
+                                    "xdr": "@outputs('Origin_Xdr')",
+                                    "mode": "collect",
+                                    "smoke": false
+                                  },
+                                  "runAfter": {
+                                    "Origin_Xdr": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Smoke_Envelope": {
+                                  "type": "Compose",
+                                  "inputs": {
+                                    "schemaVersion": 1,
+                                    "requestId": "@concat(workflow().id, '/runs/', workflow().run.name)",
+                                    "source": "incident",
+                                    "device": {
+                                      "machineId": "@parameters('PinnedMachineId')",
+                                      "name": "@parameters('PinnedDeviceName')"
+                                    },
+                                    "xdr": {
+                                      "incidentId": "@parameters('SmokeXdrIncidentId')",
+                                      "alertId": "@parameters('SmokeXdrAlertId')",
+                                      "sentinelIncidentArmId": "@parameters('SmokeSentinelIncidentArmId')"
+                                    },
+                                    "mode": "adopt",
+                                    "smoke": true,
+                                    "evidenceJobId": "@parameters('SmokeExistingJobId')"
+                                  },
+                                  "runAfter": {},
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Request_Envelope": {
+                                  "type": "Compose",
+                                  "inputs": "@if(parameters('SmokeMode'), outputs('Smoke_Envelope'), outputs('Origin_Envelope'))",
+                                  "runAfter": {
+                                    "Origin_Envelope": [
+                                      "Succeeded"
+                                    ],
+                                    "Smoke_Envelope": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Request_BlobName": {
+                                  "type": "Compose",
+                                  "inputs": "@concat('requests/', workflow().run.name, '.json')",
+                                  "runAfter": {
+                                    "Request_Envelope": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Put_Request_Blob": {
+                                  "type": "Http",
+                                  "inputs": {
+                                    "uri": "@concat('https://', parameters('StorageAccount'), '.blob.core.windows.net/', parameters('RequestContainer'), '/', outputs('Request_BlobName'))",
+                                    "method": "PUT",
+                                    "headers": {
+                                      "x-ms-version": "2023-11-03",
+                                      "x-ms-blob-type": "BlockBlob",
+                                      "Content-Type": "application/json",
+                                      "If-None-Match": "*"
+                                    },
+                                    "body": "@outputs('Request_Envelope')",
+                                    "authentication": {
+                                      "type": "ManagedServiceIdentity",
+                                      "audience": "https://storage.azure.com/"
+                                    },
+                                    "retryPolicy": {
+                                      "type": "none"
+                                    }
+                                  },
+                                  "runAfter": {
+                                    "Request_BlobName": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs",
+                                        "outputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Queued_Not_Completed": {
+                                  "type": "Compose",
+                                  "inputs": {
+                                    "state": "Queued",
+                                    "requestId": "@concat(workflow().id, '/runs/', workflow().run.name)",
+                                    "requestBlob": "@outputs('Request_BlobName')",
+                                    "completed": false,
+                                    "collectionDispatchedByPlaybook": false,
+                                    "receipt": "Host publishes receipts/<sha256(requestId) first 32 lowercase hex>.json"
+                                  },
+                                  "runAfter": {
+                                    "Put_Request_Blob": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                }
+                              },
+                              "else": {
+                                "actions": {
+                                  "Reject_Request_Identity": {
+                                    "type": "Terminate",
+                                    "inputs": {
+                                      "runStatus": "Failed",
+                                      "runError": {
+                                        "code": "RequestIdentityRejected",
+                                        "message": "No request was queued. Approved device and origin required."
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              "runAfter": {}
+                            }
+                          },
+                          "else": {
+                            "actions": {
+                              "Reject_Smoke": {
+                                "type": "Terminate",
+                                "inputs": {
+                                  "runStatus": "Failed",
+                                  "runError": {
+                                    "code": "SmokeConfigurationRejected",
+                                    "message": "No request was queued. Approved device and origin required."
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "runAfter": {}
+                        }
+                      },
+                      "else": {
+                        "actions": {
+                          "Reject_Origin": {
+                            "type": "Terminate",
+                            "inputs": {
+                              "runStatus": "Failed",
+                              "runError": {
+                                "code": "OriginRejected",
+                                "message": "No request was queued. Approved device and origin required."
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "runAfter": {}
+                    }
+                  },
+                  "else": {
+                    "actions": {
+                      "Reject_Target": {
+                        "type": "Terminate",
+                        "inputs": {
+                          "runStatus": "Failed",
+                          "runError": {
+                            "code": "TargetRejected",
+                            "message": "No request was queued. Approved device and origin required."
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "runAfter": {
+                    "Selected_HostName": [
+                      "Succeeded"
+                    ],
+                    "Selected_MachineId": [
+                      "Succeeded"
+                    ]
+                  }
+                }
+              },
+              "else": {
+                "actions": {
+                  "Reject_Ambiguous_Host": {
+                    "type": "Terminate",
+                    "inputs": {
+                      "runStatus": "Failed",
+                      "runError": {
+                        "code": "HostAmbiguousOrMissing",
+                        "message": "No request was queued. Approved device and origin required."
+                      }
+                    }
+                  }
+                }
+              },
+              "runAfter": {
+                "Host_Entities": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "outputs": {}
+        },
+        "parameters": {
+          "StorageAccount": {
+            "value": "[parameters('StorageAccount')]"
+          },
+          "RequestContainer": {
+            "value": "[parameters('RequestContainer')]"
+          },
+          "PinnedMachineId": {
+            "value": "[parameters('PinnedMachineId')]"
+          },
+          "PinnedDeviceName": {
+            "value": "[parameters('PinnedDeviceName')]"
+          },
+          "PinnedWorkspaceArmId": {
+            "value": "[parameters('PinnedWorkspaceArmId')]"
+          },
+          "SmokeMode": {
+            "value": "[parameters('SmokeMode')]"
+          },
+          "SmokeExistingJobId": {
+            "value": "[parameters('SmokeExistingJobId')]"
+          },
+          "SmokeXdrIncidentId": {
+            "value": "[parameters('SmokeXdrIncidentId')]"
+          },
+          "SmokeXdrAlertId": {
+            "value": "[parameters('SmokeXdrAlertId')]"
+          },
+          "SmokeSentinelIncidentArmId": {
+            "value": "[parameters('SmokeSentinelIncidentArmId')]"
+          },
+          "$connections": {
+            "value": {
+              "azuresentinel": {
+                "connectionId": "[resourceId('Microsoft.Web/connections', concat(parameters('WorkflowPrefix'), '-Incident', '-sentinel'))]",
+                "connectionName": "[concat(parameters('WorkflowPrefix'), '-Incident', '-sentinel')]",
+                "id": "[concat('/subscriptions/', subscription().subscriptionId, '/providers/Microsoft.Web/locations/', parameters('Location'), '/managedApis/azuresentinel')]",
+                "connectionProperties": {
+                  "authentication": {
+                    "type": "ManagedServiceIdentity"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Web/connections",
+      "apiVersion": "2016-06-01",
+      "name": "[concat(parameters('WorkflowPrefix'), '-Alert', '-sentinel')]",
+      "location": "[parameters('Location')]",
+      "kind": "V1",
+      "properties": {
+        "displayName": "[concat(parameters('WorkflowPrefix'), '-Alert', '-sentinel')]",
+        "customParameterValues": {},
+        "parameterValueType": "Alternative",
+        "api": {
+          "id": "[concat('/subscriptions/', subscription().subscriptionId, '/providers/Microsoft.Web/locations/', parameters('Location'), '/managedApis/azuresentinel')]"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[concat(parameters('WorkflowPrefix'), '-Alert')]",
+      "location": "[parameters('Location')]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/connections', concat(parameters('WorkflowPrefix'), '-Alert', '-sentinel'))]"
+      ],
+      "tags": {
+        "purpose": "Oscar scoped request enqueue",
+        "environment": "lab"
+      },
+      "properties": {
+        "state": "Disabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "StorageAccount": {
+              "type": "String"
+            },
+            "RequestContainer": {
+              "type": "String"
+            },
+            "PinnedMachineId": {
+              "type": "String"
+            },
+            "PinnedDeviceName": {
+              "type": "String"
+            },
+            "PinnedWorkspaceArmId": {
+              "type": "String"
+            },
+            "SmokeMode": {
+              "type": "Bool"
+            },
+            "SmokeExistingJobId": {
+              "type": "String"
+            },
+            "SmokeXdrIncidentId": {
+              "type": "String"
+            },
+            "SmokeXdrAlertId": {
+              "type": "String"
+            },
+            "SmokeSentinelIncidentArmId": {
+              "type": "String"
+            },
+            "$connections": {
+              "type": "Object",
+              "defaultValue": {}
+            }
+          },
+          "triggers": {
+            "Microsoft_Sentinel_alert": {
+              "type": "ApiConnectionWebhook",
+              "inputs": {
+                "body": {
+                  "callback_url": "@{listCallbackUrl()}"
+                },
+                "host": {
+                  "connection": {
+                    "name": "@parameters('$connections')['azuresentinel']['connectionId']"
+                  }
+                },
+                "path": "/subscribe"
+              },
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "inputs",
+                    "outputs"
+                  ]
+                }
+              }
+            }
+          },
+          "actions": {
+            "Origin_Entities": {
+              "type": "Compose",
+              "inputs": "@json(string(coalesce(triggerBody()?['Entities'], json('[]'))))",
+              "runAfter": {},
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "inputs"
+                  ]
+                }
+              }
+            },
+            "Host_Entities": {
+              "type": "Query",
+              "inputs": {
+                "from": "@outputs('Origin_Entities')",
+                "where": "@equals(toLower(string(coalesce(item()?['kind'], item()?['Type'], item()?['type'], ''))), 'host')"
+              },
+              "runAfter": {
+                "Origin_Entities": [
+                  "Succeeded"
+                ]
+              },
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "inputs",
+                    "outputs"
+                  ]
+                }
+              }
+            },
+            "Exactly_One_Host": {
+              "type": "If",
+              "expression": "@equals(length(body('Host_Entities')),1)",
+              "actions": {
+                "Selected_HostName": {
+                  "type": "Compose",
+                  "inputs": "@coalesce(first(body('Host_Entities'))?['properties']?['hostName'], first(body('Host_Entities'))?['properties']?['HostName'], first(body('Host_Entities'))?['HostName'], first(body('Host_Entities'))?['hostName'], '')",
+                  "runAfter": {},
+                  "runtimeConfiguration": {
+                    "secureData": {
+                      "properties": [
+                        "inputs"
+                      ]
+                    }
+                  }
+                },
+                "Selected_MachineId": {
+                  "type": "Compose",
+                  "inputs": "@coalesce(first(body('Host_Entities'))?['properties']?['mdeDeviceId'], first(body('Host_Entities'))?['properties']?['additionalData']?['MdatpDeviceId'], first(body('Host_Entities'))?['properties']?['additionalData']?['MdeDeviceId'], first(body('Host_Entities'))?['MdatpDeviceId'], first(body('Host_Entities'))?['mdeDeviceId'], '')",
+                  "runAfter": {},
+                  "runtimeConfiguration": {
+                    "secureData": {
+                      "properties": [
+                        "inputs"
+                      ]
+                    }
+                  }
+                },
+                "Pinned_Target_Check": {
+                  "type": "If",
+                  "expression": "@and(not(empty(parameters('PinnedMachineId'))),not(empty(parameters('PinnedDeviceName'))),equals(toLower(outputs('Selected_HostName')),toLower(parameters('PinnedDeviceName'))),or(empty(outputs('Selected_MachineId')),equals(toLower(outputs('Selected_MachineId')),toLower(parameters('PinnedMachineId')))))",
+                  "actions": {
+                    "Origin_Check": {
+                      "type": "If",
+                      "expression": "@and(not(empty(triggerBody()?['ProviderAlertId'])),startsWith(toLower(parameters('PinnedWorkspaceArmId')),'/subscriptions/'),contains(toLower(parameters('PinnedWorkspaceArmId')),'/providers/microsoft.operationalinsights/workspaces/'),or(empty(triggerBody()?['WorkspaceId']),not(startsWith(toLower(string(triggerBody()?['WorkspaceId'])),'/subscriptions/')),equals(toLower(string(triggerBody()?['WorkspaceId'])),toLower(parameters('PinnedWorkspaceArmId')))))",
+                      "actions": {
+                        "Smoke_Configuration_Check": {
+                          "type": "If",
+                          "expression": "@or(not(parameters('SmokeMode')),and(equals(length(parameters('SmokeExistingJobId')),32),not(empty(parameters('SmokeXdrIncidentId'))),not(empty(parameters('SmokeXdrAlertId'))),not(empty(parameters('SmokeSentinelIncidentArmId'))),or(equals(string(triggerBody()?['ProviderAlertId']),parameters('SmokeXdrAlertId')),equals(concat('da',string(triggerBody()?['ProviderAlertId'])),parameters('SmokeXdrAlertId')))))",
+                          "actions": {
+                            "Request_Guard": {
+                              "type": "If",
+                              "expression": "@and(lessOrEquals(length(concat(workflow().id, '/runs/', workflow().run.name)),1024),lessOrEquals(length(workflow().run.name),180))",
+                              "actions": {
+                                "Origin_Xdr": {
+                                  "type": "Compose",
+                                  "inputs": {},
+                                  "runAfter": {},
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Origin_Envelope": {
+                                  "type": "Compose",
+                                  "inputs": {
+                                    "schemaVersion": 1,
+                                    "requestId": "@concat(workflow().id, '/runs/', workflow().run.name)",
+                                    "source": "alert",
+                                    "device": {
+                                      "machineId": "@parameters('PinnedMachineId')",
+                                      "name": "@parameters('PinnedDeviceName')"
+                                    },
+                                    "xdr": "@outputs('Origin_Xdr')",
+                                    "mode": "collect",
+                                    "smoke": false,
+                                    "providerAlertId": "@string(triggerBody()?['ProviderAlertId'])",
+                                    "sentinelWorkspaceArmId": "@if(startsWith(toLower(string(coalesce(triggerBody()?['WorkspaceId'],''))),'/subscriptions/'),string(triggerBody()?['WorkspaceId']),parameters('PinnedWorkspaceArmId'))"
+                                  },
+                                  "runAfter": {
+                                    "Origin_Xdr": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Smoke_Envelope": {
+                                  "type": "Compose",
+                                  "inputs": {
+                                    "schemaVersion": 1,
+                                    "requestId": "@concat(workflow().id, '/runs/', workflow().run.name)",
+                                    "source": "alert",
+                                    "device": {
+                                      "machineId": "@parameters('PinnedMachineId')",
+                                      "name": "@parameters('PinnedDeviceName')"
+                                    },
+                                    "xdr": {
+                                      "incidentId": "@parameters('SmokeXdrIncidentId')",
+                                      "alertId": "@parameters('SmokeXdrAlertId')",
+                                      "sentinelIncidentArmId": "@parameters('SmokeSentinelIncidentArmId')"
+                                    },
+                                    "mode": "adopt",
+                                    "smoke": true,
+                                    "evidenceJobId": "@parameters('SmokeExistingJobId')"
+                                  },
+                                  "runAfter": {},
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Request_Envelope": {
+                                  "type": "Compose",
+                                  "inputs": "@if(parameters('SmokeMode'), outputs('Smoke_Envelope'), outputs('Origin_Envelope'))",
+                                  "runAfter": {
+                                    "Origin_Envelope": [
+                                      "Succeeded"
+                                    ],
+                                    "Smoke_Envelope": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Request_BlobName": {
+                                  "type": "Compose",
+                                  "inputs": "@concat('requests/', workflow().run.name, '.json')",
+                                  "runAfter": {
+                                    "Request_Envelope": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Put_Request_Blob": {
+                                  "type": "Http",
+                                  "inputs": {
+                                    "uri": "@concat('https://', parameters('StorageAccount'), '.blob.core.windows.net/', parameters('RequestContainer'), '/', outputs('Request_BlobName'))",
+                                    "method": "PUT",
+                                    "headers": {
+                                      "x-ms-version": "2023-11-03",
+                                      "x-ms-blob-type": "BlockBlob",
+                                      "Content-Type": "application/json",
+                                      "If-None-Match": "*"
+                                    },
+                                    "body": "@outputs('Request_Envelope')",
+                                    "authentication": {
+                                      "type": "ManagedServiceIdentity",
+                                      "audience": "https://storage.azure.com/"
+                                    },
+                                    "retryPolicy": {
+                                      "type": "none"
+                                    }
+                                  },
+                                  "runAfter": {
+                                    "Request_BlobName": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs",
+                                        "outputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Queued_Not_Completed": {
+                                  "type": "Compose",
+                                  "inputs": {
+                                    "state": "Queued",
+                                    "requestId": "@concat(workflow().id, '/runs/', workflow().run.name)",
+                                    "requestBlob": "@outputs('Request_BlobName')",
+                                    "completed": false,
+                                    "collectionDispatchedByPlaybook": false,
+                                    "receipt": "Host publishes receipts/<sha256(requestId) first 32 lowercase hex>.json"
+                                  },
+                                  "runAfter": {
+                                    "Put_Request_Blob": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                }
+                              },
+                              "else": {
+                                "actions": {
+                                  "Reject_Request_Identity": {
+                                    "type": "Terminate",
+                                    "inputs": {
+                                      "runStatus": "Failed",
+                                      "runError": {
+                                        "code": "RequestIdentityRejected",
+                                        "message": "No request was queued. Approved device and origin required."
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              "runAfter": {}
+                            }
+                          },
+                          "else": {
+                            "actions": {
+                              "Reject_Smoke": {
+                                "type": "Terminate",
+                                "inputs": {
+                                  "runStatus": "Failed",
+                                  "runError": {
+                                    "code": "SmokeConfigurationRejected",
+                                    "message": "No request was queued. Approved device and origin required."
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "runAfter": {}
+                        }
+                      },
+                      "else": {
+                        "actions": {
+                          "Reject_Origin": {
+                            "type": "Terminate",
+                            "inputs": {
+                              "runStatus": "Failed",
+                              "runError": {
+                                "code": "OriginRejected",
+                                "message": "No request was queued. Approved device and origin required."
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "runAfter": {}
+                    }
+                  },
+                  "else": {
+                    "actions": {
+                      "Reject_Target": {
+                        "type": "Terminate",
+                        "inputs": {
+                          "runStatus": "Failed",
+                          "runError": {
+                            "code": "TargetRejected",
+                            "message": "No request was queued. Approved device and origin required."
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "runAfter": {
+                    "Selected_HostName": [
+                      "Succeeded"
+                    ],
+                    "Selected_MachineId": [
+                      "Succeeded"
+                    ]
+                  }
+                }
+              },
+              "else": {
+                "actions": {
+                  "Reject_Ambiguous_Host": {
+                    "type": "Terminate",
+                    "inputs": {
+                      "runStatus": "Failed",
+                      "runError": {
+                        "code": "HostAmbiguousOrMissing",
+                        "message": "No request was queued. Approved device and origin required."
+                      }
+                    }
+                  }
+                }
+              },
+              "runAfter": {
+                "Host_Entities": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "outputs": {}
+        },
+        "parameters": {
+          "StorageAccount": {
+            "value": "[parameters('StorageAccount')]"
+          },
+          "RequestContainer": {
+            "value": "[parameters('RequestContainer')]"
+          },
+          "PinnedMachineId": {
+            "value": "[parameters('PinnedMachineId')]"
+          },
+          "PinnedDeviceName": {
+            "value": "[parameters('PinnedDeviceName')]"
+          },
+          "PinnedWorkspaceArmId": {
+            "value": "[parameters('PinnedWorkspaceArmId')]"
+          },
+          "SmokeMode": {
+            "value": "[parameters('SmokeMode')]"
+          },
+          "SmokeExistingJobId": {
+            "value": "[parameters('SmokeExistingJobId')]"
+          },
+          "SmokeXdrIncidentId": {
+            "value": "[parameters('SmokeXdrIncidentId')]"
+          },
+          "SmokeXdrAlertId": {
+            "value": "[parameters('SmokeXdrAlertId')]"
+          },
+          "SmokeSentinelIncidentArmId": {
+            "value": "[parameters('SmokeSentinelIncidentArmId')]"
+          },
+          "$connections": {
+            "value": {
+              "azuresentinel": {
+                "connectionId": "[resourceId('Microsoft.Web/connections', concat(parameters('WorkflowPrefix'), '-Alert', '-sentinel'))]",
+                "connectionName": "[concat(parameters('WorkflowPrefix'), '-Alert', '-sentinel')]",
+                "id": "[concat('/subscriptions/', subscription().subscriptionId, '/providers/Microsoft.Web/locations/', parameters('Location'), '/managedApis/azuresentinel')]",
+                "connectionProperties": {
+                  "authentication": {
+                    "type": "ManagedServiceIdentity"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Web/connections",
+      "apiVersion": "2016-06-01",
+      "name": "[concat(parameters('WorkflowPrefix'), '-Device', '-sentinel')]",
+      "location": "[parameters('Location')]",
+      "kind": "V1",
+      "properties": {
+        "displayName": "[concat(parameters('WorkflowPrefix'), '-Device', '-sentinel')]",
+        "customParameterValues": {},
+        "parameterValueType": "Alternative",
+        "api": {
+          "id": "[concat('/subscriptions/', subscription().subscriptionId, '/providers/Microsoft.Web/locations/', parameters('Location'), '/managedApis/azuresentinel')]"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[concat(parameters('WorkflowPrefix'), '-Device')]",
+      "location": "[parameters('Location')]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/connections', concat(parameters('WorkflowPrefix'), '-Device', '-sentinel'))]"
+      ],
+      "tags": {
+        "purpose": "Oscar scoped request enqueue",
+        "environment": "lab"
+      },
+      "properties": {
+        "state": "Disabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "StorageAccount": {
+              "type": "String"
+            },
+            "RequestContainer": {
+              "type": "String"
+            },
+            "PinnedMachineId": {
+              "type": "String"
+            },
+            "PinnedDeviceName": {
+              "type": "String"
+            },
+            "PinnedWorkspaceArmId": {
+              "type": "String"
+            },
+            "SmokeMode": {
+              "type": "Bool"
+            },
+            "SmokeExistingJobId": {
+              "type": "String"
+            },
+            "SmokeXdrIncidentId": {
+              "type": "String"
+            },
+            "SmokeXdrAlertId": {
+              "type": "String"
+            },
+            "SmokeSentinelIncidentArmId": {
+              "type": "String"
+            },
+            "$connections": {
+              "type": "Object",
+              "defaultValue": {}
+            }
+          },
+          "triggers": {
+            "Microsoft_Sentinel_entity": {
+              "type": "ApiConnectionWebhook",
+              "inputs": {
+                "body": {
+                  "callback_url": "@{listCallbackUrl()}"
+                },
+                "host": {
+                  "connection": {
+                    "name": "@parameters('$connections')['azuresentinel']['connectionId']"
+                  }
+                },
+                "path": "/entity/@{encodeURIComponent('Host')}"
+              },
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "inputs",
+                    "outputs"
+                  ]
+                }
+              }
+            }
+          },
+          "actions": {
+            "Origin_Entities": {
+              "type": "Compose",
+              "inputs": "@if(empty(triggerBody()?['Entity']), json('[]'), createArray(triggerBody()?['Entity']))",
+              "runAfter": {},
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "inputs"
+                  ]
+                }
+              }
+            },
+            "Host_Entities": {
+              "type": "Query",
+              "inputs": {
+                "from": "@outputs('Origin_Entities')",
+                "where": "@equals(toLower(string(coalesce(item()?['kind'], item()?['Type'], item()?['type'], ''))), 'host')"
+              },
+              "runAfter": {
+                "Origin_Entities": [
+                  "Succeeded"
+                ]
+              },
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "inputs",
+                    "outputs"
+                  ]
+                }
+              }
+            },
+            "Exactly_One_Host": {
+              "type": "If",
+              "expression": "@equals(length(body('Host_Entities')),1)",
+              "actions": {
+                "Selected_HostName": {
+                  "type": "Compose",
+                  "inputs": "@coalesce(first(body('Host_Entities'))?['properties']?['hostName'], first(body('Host_Entities'))?['properties']?['HostName'], first(body('Host_Entities'))?['HostName'], first(body('Host_Entities'))?['hostName'], '')",
+                  "runAfter": {},
+                  "runtimeConfiguration": {
+                    "secureData": {
+                      "properties": [
+                        "inputs"
+                      ]
+                    }
+                  }
+                },
+                "Selected_MachineId": {
+                  "type": "Compose",
+                  "inputs": "@coalesce(first(body('Host_Entities'))?['properties']?['mdeDeviceId'], first(body('Host_Entities'))?['properties']?['additionalData']?['MdatpDeviceId'], first(body('Host_Entities'))?['properties']?['additionalData']?['MdeDeviceId'], first(body('Host_Entities'))?['MdatpDeviceId'], first(body('Host_Entities'))?['mdeDeviceId'], '')",
+                  "runAfter": {},
+                  "runtimeConfiguration": {
+                    "secureData": {
+                      "properties": [
+                        "inputs"
+                      ]
+                    }
+                  }
+                },
+                "Pinned_Target_Check": {
+                  "type": "If",
+                  "expression": "@and(not(empty(parameters('PinnedMachineId'))),not(empty(parameters('PinnedDeviceName'))),equals(toLower(outputs('Selected_HostName')),toLower(parameters('PinnedDeviceName'))),or(empty(outputs('Selected_MachineId')),equals(toLower(outputs('Selected_MachineId')),toLower(parameters('PinnedMachineId')))))",
+                  "actions": {
+                    "Origin_Check": {
+                      "type": "If",
+                      "expression": "@not(empty(triggerBody()?['Entity']))",
+                      "actions": {
+                        "Smoke_Configuration_Check": {
+                          "type": "If",
+                          "expression": "@or(not(parameters('SmokeMode')),and(equals(length(parameters('SmokeExistingJobId')),32),not(empty(parameters('SmokeXdrIncidentId'))),not(empty(parameters('SmokeXdrAlertId'))),not(empty(parameters('SmokeSentinelIncidentArmId'))),equals(toLower(outputs('Selected_MachineId')),toLower(parameters('PinnedMachineId')))))",
+                          "actions": {
+                            "Request_Guard": {
+                              "type": "If",
+                              "expression": "@and(lessOrEquals(length(concat(workflow().id, '/runs/', workflow().run.name)),1024),lessOrEquals(length(workflow().run.name),180))",
+                              "actions": {
+                                "Origin_Xdr": {
+                                  "type": "Compose",
+                                  "inputs": {},
+                                  "runAfter": {},
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Origin_Envelope": {
+                                  "type": "Compose",
+                                  "inputs": {
+                                    "schemaVersion": 1,
+                                    "requestId": "@concat(workflow().id, '/runs/', workflow().run.name)",
+                                    "source": "device",
+                                    "device": {
+                                      "machineId": "@parameters('PinnedMachineId')",
+                                      "name": "@parameters('PinnedDeviceName')"
+                                    },
+                                    "xdr": "@outputs('Origin_Xdr')",
+                                    "mode": "collect",
+                                    "smoke": false
+                                  },
+                                  "runAfter": {
+                                    "Origin_Xdr": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Smoke_Envelope": {
+                                  "type": "Compose",
+                                  "inputs": {
+                                    "schemaVersion": 1,
+                                    "requestId": "@concat(workflow().id, '/runs/', workflow().run.name)",
+                                    "source": "device",
+                                    "device": {
+                                      "machineId": "@parameters('PinnedMachineId')",
+                                      "name": "@parameters('PinnedDeviceName')"
+                                    },
+                                    "xdr": {
+                                      "incidentId": "@parameters('SmokeXdrIncidentId')",
+                                      "alertId": "@parameters('SmokeXdrAlertId')",
+                                      "sentinelIncidentArmId": "@parameters('SmokeSentinelIncidentArmId')"
+                                    },
+                                    "mode": "adopt",
+                                    "smoke": true,
+                                    "evidenceJobId": "@parameters('SmokeExistingJobId')"
+                                  },
+                                  "runAfter": {},
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Request_Envelope": {
+                                  "type": "Compose",
+                                  "inputs": "@if(parameters('SmokeMode'), outputs('Smoke_Envelope'), outputs('Origin_Envelope'))",
+                                  "runAfter": {
+                                    "Origin_Envelope": [
+                                      "Succeeded"
+                                    ],
+                                    "Smoke_Envelope": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Request_BlobName": {
+                                  "type": "Compose",
+                                  "inputs": "@concat('requests/', workflow().run.name, '.json')",
+                                  "runAfter": {
+                                    "Request_Envelope": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Put_Request_Blob": {
+                                  "type": "Http",
+                                  "inputs": {
+                                    "uri": "@concat('https://', parameters('StorageAccount'), '.blob.core.windows.net/', parameters('RequestContainer'), '/', outputs('Request_BlobName'))",
+                                    "method": "PUT",
+                                    "headers": {
+                                      "x-ms-version": "2023-11-03",
+                                      "x-ms-blob-type": "BlockBlob",
+                                      "Content-Type": "application/json",
+                                      "If-None-Match": "*"
+                                    },
+                                    "body": "@outputs('Request_Envelope')",
+                                    "authentication": {
+                                      "type": "ManagedServiceIdentity",
+                                      "audience": "https://storage.azure.com/"
+                                    },
+                                    "retryPolicy": {
+                                      "type": "none"
+                                    }
+                                  },
+                                  "runAfter": {
+                                    "Request_BlobName": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs",
+                                        "outputs"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "Queued_Not_Completed": {
+                                  "type": "Compose",
+                                  "inputs": {
+                                    "state": "Queued",
+                                    "requestId": "@concat(workflow().id, '/runs/', workflow().run.name)",
+                                    "requestBlob": "@outputs('Request_BlobName')",
+                                    "completed": false,
+                                    "collectionDispatchedByPlaybook": false,
+                                    "receipt": "Host publishes receipts/<sha256(requestId) first 32 lowercase hex>.json"
+                                  },
+                                  "runAfter": {
+                                    "Put_Request_Blob": [
+                                      "Succeeded"
+                                    ]
+                                  },
+                                  "runtimeConfiguration": {
+                                    "secureData": {
+                                      "properties": [
+                                        "inputs"
+                                      ]
+                                    }
+                                  }
+                                }
+                              },
+                              "else": {
+                                "actions": {
+                                  "Reject_Request_Identity": {
+                                    "type": "Terminate",
+                                    "inputs": {
+                                      "runStatus": "Failed",
+                                      "runError": {
+                                        "code": "RequestIdentityRejected",
+                                        "message": "No request was queued. Approved device and origin required."
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              "runAfter": {}
+                            }
+                          },
+                          "else": {
+                            "actions": {
+                              "Reject_Smoke": {
+                                "type": "Terminate",
+                                "inputs": {
+                                  "runStatus": "Failed",
+                                  "runError": {
+                                    "code": "SmokeConfigurationRejected",
+                                    "message": "No request was queued. Approved device and origin required."
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "runAfter": {}
+                        }
+                      },
+                      "else": {
+                        "actions": {
+                          "Reject_Origin": {
+                            "type": "Terminate",
+                            "inputs": {
+                              "runStatus": "Failed",
+                              "runError": {
+                                "code": "OriginRejected",
+                                "message": "No request was queued. Approved device and origin required."
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "runAfter": {}
+                    }
+                  },
+                  "else": {
+                    "actions": {
+                      "Reject_Target": {
+                        "type": "Terminate",
+                        "inputs": {
+                          "runStatus": "Failed",
+                          "runError": {
+                            "code": "TargetRejected",
+                            "message": "No request was queued. Approved device and origin required."
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "runAfter": {
+                    "Selected_HostName": [
+                      "Succeeded"
+                    ],
+                    "Selected_MachineId": [
+                      "Succeeded"
+                    ]
+                  }
+                }
+              },
+              "else": {
+                "actions": {
+                  "Reject_Ambiguous_Host": {
+                    "type": "Terminate",
+                    "inputs": {
+                      "runStatus": "Failed",
+                      "runError": {
+                        "code": "HostAmbiguousOrMissing",
+                        "message": "No request was queued. Approved device and origin required."
+                      }
+                    }
+                  }
+                }
+              },
+              "runAfter": {
+                "Host_Entities": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "outputs": {}
+        },
+        "parameters": {
+          "StorageAccount": {
+            "value": "[parameters('StorageAccount')]"
+          },
+          "RequestContainer": {
+            "value": "[parameters('RequestContainer')]"
+          },
+          "PinnedMachineId": {
+            "value": "[parameters('PinnedMachineId')]"
+          },
+          "PinnedDeviceName": {
+            "value": "[parameters('PinnedDeviceName')]"
+          },
+          "PinnedWorkspaceArmId": {
+            "value": "[parameters('PinnedWorkspaceArmId')]"
+          },
+          "SmokeMode": {
+            "value": "[parameters('SmokeMode')]"
+          },
+          "SmokeExistingJobId": {
+            "value": "[parameters('SmokeExistingJobId')]"
+          },
+          "SmokeXdrIncidentId": {
+            "value": "[parameters('SmokeXdrIncidentId')]"
+          },
+          "SmokeXdrAlertId": {
+            "value": "[parameters('SmokeXdrAlertId')]"
+          },
+          "SmokeSentinelIncidentArmId": {
+            "value": "[parameters('SmokeSentinelIncidentArmId')]"
+          },
+          "$connections": {
+            "value": {
+              "azuresentinel": {
+                "connectionId": "[resourceId('Microsoft.Web/connections', concat(parameters('WorkflowPrefix'), '-Device', '-sentinel'))]",
+                "connectionName": "[concat(parameters('WorkflowPrefix'), '-Device', '-sentinel')]",
+                "id": "[concat('/subscriptions/', subscription().subscriptionId, '/providers/Microsoft.Web/locations/', parameters('Location'), '/managedApis/azuresentinel')]",
+                "connectionProperties": {
+                  "authentication": {
+                    "type": "ManagedServiceIdentity"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "dateUtc": "2026-11-06",
+  "scope": "Local expanded transfer and gated mail Consumption candidate",
+  "preparationStatus": "Blocked_NotDeployable",
+  "workflowState": "Disabled",
+  "admissionInhibitedByLiteralFalse": true,
+  "tests": {
+    "coordinatorContractAndPolicy": {"passed": 22, "failed": 0},
+    "transcriptDecoder": {"passed": 357, "failed": 0, "syntheticDifferentialFixtures": 300},
+    "metadataAndGeneratedInlineIntegration": {"passed": 41, "failed": 0},
+    "kind": "Offline static checks, deterministic simulations and synthetic JavaScript execution",
+    "logicAppsRuntimeEmulation": false
+  },
+  "consumptionCompatibility": {
+    "command": "python -B Build-Coordinator.py --check-consumption",
+    "exitCode": 2,
+    "result": "Failed",
+    "source": "https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-limits-and-config#inline-code-action-limits",
+    "maximumInlineCharacters": 1024,
+    "offendingActions": {
+      "Status_Decode": 12401,
+      "Validate_status": 3247,
+      "Stage_Decode": 12400,
+      "Validate_stage": 3318
+    },
+    "integrationAccountDoesNotRaiseLimit": true
+  },
+  "armProviderValidation": {
+    "expandedCandidateAttempted": false,
+    "reason": "Documented static Consumption limit failed first",
+    "earlierLaunchSliceOnly": {
+      "command": "az deployment group validate",
+      "provisioningState": "Succeeded",
+      "collectorArguments": "Non executable validation placeholder",
+      "appliesToExpandedCandidate": false
+    },
+    "deployed": false,
+    "identityPermissionsVerified": false
+  },
+  "implementedLocalWiring": [
+    "Immutable admission and at most once launch with no POST retries",
+    "Temporary task collector launch, durable action receipt and bounded action polling",
+    "Status transcript download, bounded decoder and manifest contracts",
+    "Sequential generic splitter calls and stage manifest contracts",
+    "Sequential single chunk GetFile and private copy workflow calls",
+    "Pinned copy responses and immutable per chunk receipts",
+    "Existing mail connector call and acceptance receipt with delivered false"
+  ],
+  "remainingGates": [
+    "Resolve Consumption inline code size through a reviewed supported path",
+    "Integration account dependency requires an explicit approved resource",
+    "Copy workflow caller policy admission for coordinator identity",
+    "Exact existing identity permissions and any separately approved missing grants",
+    "Provider acceptance and bounded runtime validation",
+    "Final aggregate incident notification not implemented",
+    "Mail message evidence and delivery confirmation",
+    "Separate decoded original byte hash audit"
+  ],
+  "parentReportedEvidenceNotReexecutedHere": {
+    "mailConnectionAuthenticatedPrincipalAndTestConnection": "Read only parent audit, no mail sent",
+    "retainedSuccessfulStageTranscript": "Independent JS and Python agreement reported by parent; actual retained response was plain JSON, not observed GZip",
+    "realMetadataFixtureCopiedIntoRepo": false
+  },
+  "authorization": {
+    "cloudWrites": false,
+    "grants": false,
+    "endpointActions": false,
+    "mailSubmitted": false
+  },
+  "freshUnattendedAcceptance": false
+}

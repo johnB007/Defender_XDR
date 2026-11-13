@@ -1,0 +1,418 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "WorkflowName": {"type": "string", "defaultValue": "Oscar-BlobCopy"},
+    "Location": {"type": "string", "defaultValue": "eastus"},
+    "StorageAccount": {"type": "string"},
+    "ContainerName": {"type": "string", "defaultValue": "oscar-direct-copy"},
+    "MachineId": {"type": "string"},
+    "IncidentArmId": {"type": "string"},
+    "OperatorObjectId": {"type": "string"},
+    "SourceBlobHosts": {"type": "array"},
+    "WorkflowState": {"type": "string", "defaultValue": "Disabled", "allowedValues": ["Disabled", "Enabled"]}
+  },
+  "variables": {
+    "workflowId": "[resourceId('Microsoft.Logic/workflows', parameters('WorkflowName'))]",
+    "containerId": "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', parameters('StorageAccount'), 'default', parameters('ContainerName'))]",
+    "blobRoleId": "[guid(resourceGroup().id, parameters('WorkflowName'), 'blob-read-write')]",
+    "commentRoleId": "[guid(resourceGroup().id, parameters('WorkflowName'), 'incident-comments')]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-05-01",
+      "name": "[concat(parameters('StorageAccount'), '/default/', parameters('ContainerName'))]",
+      "properties": {
+        "publicAccess": "None",
+        "defaultEncryptionScope": "$account-encryption-key",
+        "denyEncryptionScopeOverride": false
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleDefinitions",
+      "apiVersion": "2022-04-01",
+      "name": "[variables('blobRoleId')]",
+      "properties": {
+        "roleName": "[concat(parameters('WorkflowName'), ' Blob read and write')]",
+        "description": "Read and write copy objects. No delete, account keys or delegation keys.",
+        "type": "CustomRole",
+        "assignableScopes": ["[resourceGroup().id]"],
+        "permissions": [{
+          "actions": [],
+          "notActions": [],
+          "dataActions": [
+            "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read",
+            "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write"
+          ],
+          "notDataActions": []
+        }]
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleDefinitions",
+      "apiVersion": "2022-04-01",
+      "name": "[variables('commentRoleId')]",
+      "properties": {
+        "roleName": "[concat(parameters('WorkflowName'), ' Incident comments')]",
+        "description": "Read and write comments only on the assigned incident.",
+        "type": "CustomRole",
+        "assignableScopes": ["[resourceGroup().id]"],
+        "permissions": [{
+          "actions": [
+            "Microsoft.SecurityInsights/incidents/comments/read",
+            "Microsoft.SecurityInsights/incidents/comments/write"
+          ],
+          "notActions": [], "dataActions": [], "notDataActions": []
+        }]
+      }
+    },
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('WorkflowName')]",
+      "location": "[parameters('Location')]",
+      "identity": {"type": "SystemAssigned"},
+      "tags": {"purpose": "Oscar direct Blob copy", "hosting": "Consumption"},
+      "properties": {
+        "state": "[parameters('WorkflowState')]",
+        "accessControl": {
+          "triggers": {
+            "sasAuthenticationPolicy": {"state": "Disabled"},
+            "openAuthenticationPolicies": {
+              "policies": {
+                "ApprovedOperator": {
+                  "type": "AAD",
+                  "claims": [
+                    {"name": "iss", "value": "[concat('https://sts.windows.net/', subscription().tenantId, '/')]"},
+                    {"name": "aud", "value": "https://management.core.windows.net/"},
+                    {"name": "oid", "value": "[parameters('OperatorObjectId')]"},
+                    {"name": "tid", "value": "[subscription().tenantId]"}
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "parameters": {
+          "BlobEndpoint": {"value": "[reference(resourceId('Microsoft.Storage/storageAccounts', parameters('StorageAccount')), '2023-05-01').primaryEndpoints.blob]"},
+          "ContainerName": {"value": "[parameters('ContainerName')]"},
+          "MachineId": {"value": "[parameters('MachineId')]"},
+          "IncidentArmId": {"value": "[parameters('IncidentArmId')]"},
+          "SourceBlobHosts": {"value": "[parameters('SourceBlobHosts')]"},
+          "StorageAccountId": {"value": "[resourceId('Microsoft.Storage/storageAccounts', parameters('StorageAccount'))]"}
+        },
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "BlobEndpoint": {"type": "String"},
+            "ContainerName": {"type": "String"},
+            "MachineId": {"type": "String"},
+            "IncidentArmId": {"type": "String"},
+            "SourceBlobHosts": {"type": "Array"},
+            "StorageAccountId": {"type": "String"}
+          },
+          "triggers": {
+            "manual": {
+              "type": "Request",
+              "kind": "Http",
+              "inputs": {"schema": {"type": "object"}},
+              "runtimeConfiguration": {
+                "concurrency": {"runs": 1},
+                "secureData": {"properties": ["inputs", "outputs"]}
+              }
+            }
+          },
+          "actions": {
+            "Parse_request": {
+              "type": "ParseJson",
+              "inputs": {
+                "content": "@triggerBody()",
+                "schema": {
+                  "type": "object", "additionalProperties": false,
+                  "required": ["actionId", "commandIndex"],
+                  "properties": {
+                    "actionId": {"type": "string", "minLength": 36, "maxLength": 36},
+                    "commandIndex": {"type": "integer", "minimum": 0, "maximum": 24}
+                  }
+                }
+              },
+              "runAfter": {},
+              "runtimeConfiguration": {"secureData": {"properties": ["inputs"]}}
+            },
+            "Initialize_state": {
+              "type": "InitializeVariable",
+              "inputs": {"variables": [
+                {"name": "copyStatus", "type": "string", "value": "pending"},
+                {"name": "copyId", "type": "string", "value": ""},
+                {"name": "transportBytes", "type": "integer", "value": 0},
+                {"name": "commentId", "type": "string", "value": "@guid()"}
+              ]},
+              "runAfter": {"Parse_request": ["Succeeded"]}
+            },
+            "Transfer": {
+              "type": "Scope",
+              "runAfter": {"Initialize_state": ["Succeeded"]},
+              "actions": {
+                "Get_action": {
+                  "type": "Http",
+                  "inputs": {
+                    "method": "GET",
+                    "uri": "@concat('https://api.securitycenter.microsoft.com/api/machineactions/', uriComponent(body('Parse_request')['actionId']))",
+                    "authentication": {"type": "ManagedServiceIdentity", "audience": "https://api.securitycenter.microsoft.com"}
+                  },
+                  "runAfter": {},
+                  "runtimeConfiguration": {"secureData": {"properties": ["inputs", "outputs"]}}
+                },
+                "Match_command": {
+                  "type": "Query",
+                  "inputs": {
+                    "from": "@coalesce(body('Get_action')?['commands'], json('[]'))",
+                    "where": "@and(equals(item()?['index'], body('Parse_request')['commandIndex']), equals(item()?['command']?['type'], 'GetFile'), equals(item()?['commandStatus'], 'Completed'))"
+                  },
+                  "runAfter": {"Get_action": ["Succeeded"]},
+                  "runtimeConfiguration": {"secureData": {"properties": ["inputs"]}}
+                },
+                "Require_completed_GetFile": {
+                  "type": "If",
+                  "expression": "@and(equals(body('Get_action')?['machineId'], parameters('MachineId')), equals(body('Get_action')?['status'], 'Succeeded'), equals(body('Get_action')?['type'], 'LiveResponse'), equals(length(body('Match_command')), 1))",
+                  "actions": {},
+                  "else": {"actions": {
+                    "Reject_action": {
+                      "type": "Terminate",
+                      "inputs": {"runStatus": "Failed", "runError": {"code": "InvalidMdeAction", "message": "A completed GetFile command for the pinned device is required."}},
+                      "runAfter": {}
+                    }
+                  }},
+                  "runAfter": {"Match_command": ["Succeeded"]}
+                },
+                "Get_download_URL": {
+                  "type": "Http",
+                  "inputs": {
+                    "method": "GET",
+                    "uri": "@concat('https://api.securitycenter.microsoft.com/api/machineactions/', uriComponent(body('Parse_request')['actionId']), '/GetLiveResponseResultDownloadLink(index=', string(body('Parse_request')['commandIndex']), ')')",
+                    "authentication": {"type": "ManagedServiceIdentity", "audience": "https://api.securitycenter.microsoft.com"}
+                  },
+                  "runAfter": {"Require_completed_GetFile": ["Succeeded"]},
+                  "runtimeConfiguration": {"secureData": {"properties": ["inputs", "outputs"]}}
+                },
+                "Require_source_host": {
+                  "type": "If",
+                  "expression": "@and(equals(uriScheme(body('Get_download_URL')['value']), 'https'), contains(parameters('SourceBlobHosts'), toLower(uriHost(body('Get_download_URL')['value']))))",
+                  "actions": {},
+                  "else": {"actions": {
+                    "Reject_source": {
+                      "type": "Terminate",
+                      "inputs": {"runStatus": "Failed", "runError": {"code": "UnexpectedSource", "message": "MDE returned a source outside the approved Blob host."}},
+                      "runAfter": {}
+                    }
+                  }},
+                  "runAfter": {"Get_download_URL": ["Succeeded"]}
+                },
+                "Source_properties": {
+                  "type": "Http",
+                  "inputs": {"method": "HEAD", "uri": "@body('Get_download_URL')['value']"},
+                  "runAfter": {"Require_source_host": ["Succeeded"]},
+                  "runtimeConfiguration": {"secureData": {"properties": ["inputs", "outputs"]}}
+                },
+                "Destination_URI": {
+                  "type": "Compose",
+                  "inputs": "@concat(parameters('BlobEndpoint'), parameters('ContainerName'), '/', uriComponent(body('Parse_request')['actionId']), '/', string(body('Parse_request')['commandIndex']), '.mde-download')",
+                  "runAfter": {"Source_properties": ["Succeeded"]}
+                },
+                "Existing_copy": {
+                  "type": "Http",
+                  "inputs": {
+                    "method": "HEAD", "uri": "@outputs('Destination_URI')",
+                    "headers": {"x-ms-version": "2023-11-03", "x-ms-date": "@utcNow('R')"},
+                    "authentication": {"type": "ManagedServiceIdentity", "audience": "https://storage.azure.com/"},
+                    "retryPolicy": {"type": "none"}
+                  },
+                  "runAfter": {"Destination_URI": ["Succeeded"]},
+                  "runtimeConfiguration": {"secureData": {"properties": ["inputs", "outputs"]}}
+                },
+                "Create_or_resume": {
+                  "type": "If",
+                  "expression": "@equals(outputs('Existing_copy')?['statusCode'], 404)",
+                  "actions": {
+                    "Start_copy": {
+                      "type": "Http",
+                      "inputs": {
+                        "method": "PUT", "uri": "@outputs('Destination_URI')",
+                        "headers": {
+                          "x-ms-version": "2023-11-03", "x-ms-date": "@utcNow('R')",
+                          "x-ms-copy-source": "@body('Get_download_URL')['value']",
+                          "x-ms-source-if-match": "@outputs('Source_properties')['headers']['ETag']",
+                          "If-None-Match": "*",
+                          "x-ms-meta-mdeaction": "@body('Parse_request')['actionId']",
+                          "x-ms-meta-commandindex": "@string(body('Parse_request')['commandIndex'])",
+                          "x-ms-meta-format": "mde-transport-unmodified"
+                        },
+                        "authentication": {"type": "ManagedServiceIdentity", "audience": "https://storage.azure.com/"},
+                        "retryPolicy": {"type": "none"}
+                      },
+                      "operationOptions": "DisableAsyncPattern",
+                      "runAfter": {},
+                      "runtimeConfiguration": {"secureData": {"properties": ["inputs", "outputs"]}}
+                    },
+                    "Save_new_copy_id": {
+                      "type": "SetVariable", "inputs": {"name": "copyId", "value": "@outputs('Start_copy')['headers']['x-ms-copy-id']"},
+                      "runAfter": {"Start_copy": ["Succeeded"]}
+                    }
+                  },
+                  "else": {"actions": {
+                    "Require_matching_existing_copy": {
+                      "type": "If",
+                      "expression": "@and(equals(outputs('Existing_copy')?['statusCode'], 200), equals(outputs('Existing_copy')?['headers']?['x-ms-meta-mdeaction'], body('Parse_request')['actionId']), equals(outputs('Existing_copy')?['headers']?['x-ms-meta-commandindex'], string(body('Parse_request')['commandIndex'])), not(empty(outputs('Existing_copy')?['headers']?['x-ms-copy-id'])))",
+                      "actions": {
+                        "Save_existing_copy_id": {
+                          "type": "SetVariable",
+                          "inputs": {"name": "copyId", "value": "@outputs('Existing_copy')['headers']['x-ms-copy-id']"},
+                          "runAfter": {}
+                        }
+                      },
+                      "else": {"actions": {
+                        "Reject_existing_copy": {
+                          "type": "Terminate",
+                          "inputs": {"runStatus": "Failed", "runError": {"code": "CopyConflict", "message": "Destination is inaccessible or belongs to a different transfer. No overwrite was attempted."}},
+                          "runAfter": {}
+                        }
+                      }},
+                      "runAfter": {}
+                    }
+                  }},
+                  "runAfter": {"Existing_copy": ["Succeeded", "Failed"]}
+                },
+                "Poll_copy": {
+                  "type": "Until",
+                  "expression": "@not(equals(variables('copyStatus'), 'pending'))",
+                  "limit": {"count": 60, "timeout": "PT20M"},
+                  "operationOptions": "FailWhenLimitsReached",
+                  "actions": {
+                    "Copy_properties": {
+                      "type": "Http",
+                      "inputs": {
+                        "method": "HEAD", "uri": "@outputs('Destination_URI')",
+                        "headers": {"x-ms-version": "2023-11-03", "x-ms-date": "@utcNow('R')"},
+                        "authentication": {"type": "ManagedServiceIdentity", "audience": "https://storage.azure.com/"}
+                      },
+                      "runAfter": {},
+                      "runtimeConfiguration": {"secureData": {"properties": ["inputs", "outputs"]}}
+                    },
+                    "Set_copy_status": {
+                      "type": "SetVariable",
+                      "inputs": {"name": "copyStatus", "value": "@if(equals(outputs('Copy_properties')['headers']?['x-ms-copy-id'], variables('copyId')), coalesce(outputs('Copy_properties')['headers']?['x-ms-copy-status'], 'missing'), 'changed')"},
+                      "runAfter": {"Copy_properties": ["Succeeded"]}
+                    },
+                    "Save_transport_bytes": {
+                      "type": "SetVariable",
+                      "inputs": {"name": "transportBytes", "value": "@int(outputs('Copy_properties')['headers']['Content-Length'])"},
+                      "runAfter": {"Set_copy_status": ["Succeeded"]}
+                    },
+                    "Wait_if_pending": {
+                      "type": "If", "expression": "@equals(variables('copyStatus'), 'pending')",
+                      "actions": {"Wait": {"type": "Wait", "inputs": {"interval": {"count": 20, "unit": "Second"}}, "runAfter": {}}},
+                      "else": {"actions": {}},
+                      "runAfter": {"Save_transport_bytes": ["Succeeded"]}
+                    }
+                  },
+                  "runAfter": {"Create_or_resume": ["Succeeded"]}
+                },
+                "Require_success_and_length": {
+                  "type": "If",
+                  "expression": "@and(equals(variables('copyStatus'), 'success'), greater(variables('transportBytes'), 0), equals(variables('transportBytes'), int(outputs('Source_properties')['headers']['Content-Length'])))",
+                  "actions": {},
+                  "else": {"actions": {
+                    "Reject_incomplete_copy": {
+                      "type": "Terminate",
+                      "inputs": {"runStatus": "Failed", "runError": {"code": "CopyNotVerified", "message": "Copy failed, changed, or did not match source transport length. No completion comment was posted."}},
+                      "runAfter": {}
+                    }
+                  }},
+                  "runAfter": {"Poll_copy": ["Succeeded"]}
+                },
+                "Analyst_link": {
+                  "type": "Compose",
+                  "inputs": "@concat('https://portal.azure.com/#resource', parameters('StorageAccountId'), '/storagebrowser')",
+                  "runAfter": {"Require_success_and_length": ["Succeeded"]}
+                },
+                "Post_incident_comment": {
+                  "type": "Http",
+                  "inputs": {
+                    "method": "PUT",
+                    "uri": "@concat('https://management.azure.com', parameters('IncidentArmId'), '/comments/', variables('commentId'), '?api-version=2025-06-01')",
+                    "authentication": {"type": "ManagedServiceIdentity", "audience": "https://management.azure.com/"},
+                    "body": {"properties": {
+                      "message": "@concat('Oscar MDE transport copy completed for action ', body('Parse_request')['actionId'], ', command ', string(body('Parse_request')['commandIndex']), '. Stored bytes: ', string(variables('transportBytes')), '. Private object: ', outputs('Destination_URI'), '. Open Storage Browser with your authorized analyst identity: ', outputs('Analyst_link'), '. The MDE transport is preserved without modification and may require GZip decoding before opening the original archive. Original archive hash verification is not performed by this copy flow. This comment confirms one object, not completion of every archive part.')"
+                    }}
+                  },
+                  "runAfter": {"Analyst_link": ["Succeeded"]}
+                },
+                "Return_result": {
+                  "type": "Response", "kind": "Http",
+                  "operationOptions": "Asynchronous",
+                  "inputs": {
+                    "statusCode": 200,
+                    "body": {
+                      "status": "transport-copy-complete",
+                      "actionId": "@body('Parse_request')['actionId']",
+                      "commandIndex": "@body('Parse_request')['commandIndex']",
+                      "blobUri": "@outputs('Destination_URI')",
+                      "analystLink": "@outputs('Analyst_link')",
+                      "transportBytes": "@variables('transportBytes')",
+                      "originalIntegrityVerified": false
+                    }
+                  },
+                  "runAfter": {"Post_incident_comment": ["Succeeded"]}
+                }
+              }
+            },
+            "Return_failure": {
+              "type": "Response", "kind": "Http",
+              "operationOptions": "Asynchronous",
+              "inputs": {"statusCode": 502, "body": {"error": "Transfer failed. Inspect the failed action in restricted run history. Do not retry endpoint collection."}},
+              "runAfter": {"Transfer": ["Failed", "TimedOut"]}
+            }
+          },
+          "outputs": {}
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "name": "[guid(variables('containerId'), variables('workflowId'), 'read-write')]",
+      "scope": "[variables('containerId')]",
+      "dependsOn": [
+        "[variables('containerId')]",
+        "[variables('workflowId')]",
+        "[resourceId('Microsoft.Authorization/roleDefinitions', variables('blobRoleId'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[resourceId('Microsoft.Authorization/roleDefinitions', variables('blobRoleId'))]",
+        "principalId": "[reference(variables('workflowId'), '2019-05-01', 'Full').identity.principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "name": "[guid(parameters('IncidentArmId'), variables('workflowId'), 'comments')]",
+      "scope": "[parameters('IncidentArmId')]",
+      "dependsOn": [
+        "[variables('workflowId')]",
+        "[resourceId('Microsoft.Authorization/roleDefinitions', variables('commentRoleId'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[resourceId('Microsoft.Authorization/roleDefinitions', variables('commentRoleId'))]",
+        "principalId": "[reference(variables('workflowId'), '2019-05-01', 'Full').identity.principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    }
+  ],
+  "outputs": {
+    "workflowId": {"type": "string", "value": "[variables('workflowId')]"},
+    "principalId": {"type": "string", "value": "[reference(variables('workflowId'), '2019-05-01', 'Full').identity.principalId]"}
+  }
+}

@@ -1,0 +1,7 @@
+function/__pycache__/
+tests/__pycache__/
+function/local.settings.json
+README.html
+validation-results.json
+.packages/
+.build/

@@ -1,0 +1,240 @@
+// Local validation: Defender Graph hunting, not the SOC-Central Sentinel workspace.
+// Modes are reported endpoint evidence, not assigned policy or proof of tenant feature use.
+// Required tables must resolve. Missing tables are an error, never silently zero coverage.
+let ScopeLookback = 7d;
+let EvidenceFreshness = 7d;
+let EventLookback = 7d;
+let Matrix = datatable(MatrixRow:long, Capability:string, CoverageNote:string)
+[
+1, "Real-time protection (on-access)", "Assessment only. Compliance is not an explicit enabled state.",
+2, "Behavior monitoring and behavioral blocking", "Assessment of behavior monitoring only; not proof of every behavioral blocking component.",
+3, "PUA protection (block, audit)", "Assessment only. A recommendation mentioning block does not reveal the device mode.",
+4, "Scans (quick, full, offline)", "Unsupported here. Requires scan history and effective scan preferences; these are not an Audit or Block mode.",
+5, "Rollout channels (beta, staged, broad)", "Reported ring identifiers only. No unverified conversion of ring numbers to channel names.",
+6, "Block at first sight", "Unsupported here. Requires effective first sight preferences and prerequisites; cloud protection alone is insufficient.",
+7, "Cloud block level (High+, zero tolerance)", "Unsupported here. Requires effective antivirus cloud block level.",
+8, "Extended cloud check timeout (up to +50 s)", "Unsupported here. Requires effective antivirus cloud timeout.",
+9, "Tamper protection, including troubleshooting mode", "Tamper recommendation assessment only. Troubleshooting mode is not established.",
+10, "Exploit protection (DEP, ASLR, CFG)", "Partial: Explorer DEP assessment only. ASLR, CFG and per executable overrides are not established.",
+11, "Device control (USB, printers, CD/DVD)", "Unsupported here. Requires device control policy and effective enforcement evidence by rule.",
+12, "AI-readiness recommendations (VBS, HVCI, LAPS)", "Partial: HVCI and LAPS assessments only; not a claim about VBS or AI readiness as a whole.",
+13, "Rule modes (block, audit, warn)", "One detail per ASR recommendation. Decode only a single explicit textual Context mode. Never sum details as unique devices.",
+14, "Standard protection rules (LSASS, WMI)", "Separate LSASS and WMI controls. Counts do not mean every control is applied on the same devices.",
+15, "Block Office apps from creating child processes", "Endpoint ASR assessment mode, not assigned policy.",
+16, "Block use of copied or impersonated system tools", "Endpoint ASR assessment mode, not assigned policy.",
+17, "Advanced protection against ransomware", "Endpoint ASR assessment mode, not assigned policy.",
+18, "Network protection (audit, block)", "Assessment only. Empty Context remains Unknown even when compliant.",
+19, "Web content filtering", "Unsupported here. Requires filtering policy, device group assignment and effective enforcement evidence.",
+20, "Custom indicators (up to 15,000)", "Unsupported here. Requires indicator inventory, scope, expiry and enforcement configuration.",
+21, "Controlled folder access (audit, block)", "Assessment only. Compliance can mean enabled OR audit; it is not a mode.",
+22, "App Control for Business", "Unsupported here. Requires effective App Control policies; events alone cannot inventory all applied policies.",
+23, "Smart App Control (Windows 11)", "Unsupported here. Requires the actual endpoint state, not an assumption based on management or OS.",
+24, "Attack story", "Portal experience. No device or user enabled mode established by these hunting tables.",
+25, "Detection sources (EDR, AV, custom TI)", "Detection source availability and alert observations are not a device policy assignment inventory.",
+26, "Security Copilot (incident summary, guided response)", "Tenant service, licensing and cloud availability require separate verification. No endpoint Audit or Block mode.",
+27, "Device timeline (MITRE view)", "Observed DeviceEvents coverage only. Does not prove a person used the timeline or every MITRE view is available.",
+28, "Investigation package (autoruns, tasks)", "Requires machine action history and authorization. Action availability is not an applied device setting.",
+29, "Deep analysis (sandbox)", "Requires submission history and service configuration; not an endpoint Audit or Block mode.",
+30, "KQL queries (30 days)", "Query history, permissions and retention require separate verification. Running this query does not establish a 30 day entitlement.",
+31, "Device tables (process, file, logon)", "Separate observed coverage per table in EventLookback. No events does not imply a feature is off.",
+32, "Hunting graph", "Requires service and cloud availability verification; not an endpoint setting.",
+33, "Custom detections (NRT, 1 h, 24 h)", "Requires detection rule inventory, enablement, schedule and execution history.",
+34, "Threat analytics", "Portal service availability and access require separate verification.",
+35, "Indicators (file, IP, URL, certificate)", "Requires indicator inventory and effective enforcement scope; not inferred from alert absence.",
+36, "Isolate device (full)", "Response action. Requires action history or current isolation status, not permission to isolate.",
+37, "Selective isolation (isolation exclusions)", "Requires isolation exclusions configuration and action or current isolation state.",
+38, "Contain device", "Response action. Requires containment evidence, not inferred from device inventory.",
+39, "Restrict app execution", "Response action. Requires action history and effective restriction state.",
+40, "Run antivirus scan (quick, full)", "Response action. Requires scan or machine action history. No Audit or Block mode.",
+41, "Basic commands (getfile, processes, registry)", "Requires Live Response settings, authorization and session audit history.",
+42, "Advanced commands (run, remediate)", "Requires Live Response advanced settings, authorization and session audit history.",
+43, "Library management", "Requires Live Response library and permissions inventory; not device enablement.",
+44, "Stop and quarantine", "Response action. Requires machine or file action history and results.",
+45, "Add indicator", "Administrative action. Requires indicator inventory or action audit history.",
+46, "Automatic attack disruption", "Requires disruption configuration and disruption events. Lack of events is not disabled.",
+47, "Contain user", "User response action. Requires user containment evidence. Logged on users do not establish this setting.",
+48, "Selective response actions (high-value assets)", "Requires response settings and action evidence for the applicable assets.",
+49, "Action center (pending, history)", "Requires action center history; not a per device or user Audit or Block setting.",
+50, "Software inventory", "Current software inventory presence on scoped devices, not proof someone used the portal.",
+51, "Device inventory", "Latest onboarded device IDs seen in ScopeLookback; not the entire tenant or unique physical hardware.",
+52, "Weaknesses (CVEs)", "Devices with CVE findings in the current snapshot. Absence of a finding does not prove assessed or vulnerability free.",
+53, "Configuration assessment", "Devices with a recent configuration assessment; not every recommendation or policy is covered.",
+54, "Event timeline", "The vulnerability management event timeline is not established by generic endpoint event coverage.",
+55, "Exposure score (enhanced model)", "Unsupported here. DeviceInfo.ExposureLevel is not the numeric exposure score or proof of its model version.",
+56, "Secure Score for devices", "Unsupported here. Assessment compliance is not the device Secure Score.",
+57, "Security recommendations", "Recent assessments backing recommendations, not proof of portal use or successful remediation.",
+58, "Remediation requests", "Requires remediation task inventory and workflow history.",
+59, "CVE exceptions", "Requires exception inventory, scope, expiry and approval evidence.",
+60, "Defender Vulnerability Management add-on (baselines, certificates, browser extensions)", "Requires entitlement verification and separate baseline, certificate and extension evidence; table presence alone does not prove a license.",
+61, "EDR in block mode", "Reported antivirus running mode only: AvMode 4 is EdrBlock, 3 is NotRunning, 0/1/2/5 are other running modes. Not the tenant toggle.",
+62, "Custom data collection", "Requires collection policy and schema verification. Generic event presence is not custom collection configuration.",
+63, "Sensor health", "Latest reported SensorHealthState. A health snapshot does not prove continuous telemetry upload.",
+64, "Cyber data channel", "Unsupported here. Communications and ingestion continuity need separate evidence; a healthy snapshot is not sufficient.",
+65, "Behavioral telemetry", "Observed process event coverage only, not completeness of all behavioral telemetry.",
+66, "macOS and Linux agent (mdatp, wdavdaemon)", "Onboarded macOS or Linux devices reporting an agent version; not a live process or service check.",
+67, "Windows sensor (Sense, MsSense.exe)", "Onboarded Windows devices reporting an agent version; not a live process or service check.",
+68, "APIs and streaming API", "Requires API settings, permissions and streaming destination verification. A successful Graph query does not prove streaming.",
+69, "Device risk level", "Requires actual device risk evidence. ExposureLevel is not RiskScore and is not substituted.",
+70, "Device discovery", "Devices with reported DiscoverySources metadata, not proof active discovery mode is enabled.",
+71, "Security settings management", "Requires management configuration, assignment and effective policy evidence.",
+72, "Device groups and tags", "Devices with reported group or tag metadata, not proof of RBAC grants or correct group membership policy.",
+73, "Least-privilege RBAC", "Requires role definitions, assignments and access review; not a device enforcement mode.",
+74, "Tenant data retention (180 days)", "Requires retention configuration and entitlement. Oldest observed event is not configured retention.",
+75, "Defender deployment tool", "Requires deployment records. OnboardingStatus does not identify the onboarding method.",
+76, "Microsoft Intune", "Requires Intune deployment or management records. OnboardingStatus alone does not establish this method.",
+77, "VDI scripts", "Requires VDI deployment records. Device inventory alone does not establish this method.",
+78, "Group Policy", "Requires GPO deployment and effective policy records. Device inventory alone does not establish this method.",
+79, "Configuration Manager", "Requires Configuration Manager deployment records. Device inventory alone does not establish this method.",
+80, "Local script", "Requires deployment records. Device inventory alone does not establish this method.",
+81, "Windows and Windows Server", "Onboarded device platform inventory, not verification of every supported OS version.",
+82, "macOS", "Onboarded device platform inventory, not a feature mode.",
+83, "Linux", "Onboarded device platform inventory, not a feature mode.",
+84, "Android and iOS", "Onboarded mobile platform inventory, not a feature mode.",
+85, "Microsoft Defender for Cloud", "Requires connector and integration settings. Cloud resource metadata alone is insufficient.",
+86, "Microsoft Defender XDR", "Requires integration and product configuration evidence; these counts do not establish all integrations.",
+87, "Microsoft Sentinel", "Requires verified workspace, connectors and ingestion evidence. Defender hunting success is not Sentinel validation.",
+88, "Device risk to Intune compliance to Conditional Access", "Requires Intune compliance, Conditional Access policy, assignments and evaluated sign in evidence; not available as one endpoint setting."
+];
+let Devices = materialize(
+    DeviceInfo
+    | where Timestamp between (ago(ScopeLookback) .. now())
+    | project DeviceId, Timestamp, OnboardingStatus, MergedToDeviceId, SensorHealthState, OSPlatform, ClientVersion, MachineGroup, RegistryDeviceTag, DeviceManualTags, DeviceDynamicTags, DiscoverySources=tostring(column_ifexists("DiscoverySources", ""))
+    | summarize hint.strategy=shuffle arg_max(Timestamp, *) by DeviceId
+    | where OnboardingStatus =~ "Onboarded" and isempty(MergedToDeviceId) and isnotempty(DeviceId)
+    | project-away OnboardingStatus, MergedToDeviceId
+);
+let ScopeDevices = toscalar(Devices | count);
+let Assessments = materialize(
+    DeviceTvmSecureConfigurationAssessment
+    | where Timestamp between (ago(EvidenceFreshness) .. now())
+    | project DeviceId, Timestamp
+    | summarize hint.strategy=shuffle AssessmentTime=max(Timestamp) by DeviceId
+);
+let KB = materialize(
+    DeviceTvmSecureConfigurationAssessmentKB
+    | summarize take_any(ConfigurationName, ConfigurationSubcategory) by ConfigurationId
+);
+let NameMap = datatable(MatrixRow:long, ConfigurationName:string)
+[
+1, "Turn on real-time protection",
+1, "Turn on Microsoft Defender Antivirus real-time protection for Linux",
+2, "Enable Microsoft Defender Antivirus real-time behavior monitoring",
+3, "Turn on PUA protection in block mode",
+3, "Turn on Microsoft Defender Antivirus PUA protection in block mode for Linux",
+9, "Turn on Tamper Protection",
+10, "Enable Explorer Data Execution Prevention (DEP)",
+12, "Enable Memory Integrity (HVCI)",
+12, "Ensure LAPS is enabled on every endpoint and server",
+14, "Block credential stealing from the Windows local security authority subsystem (lsass.exe)",
+14, "Block process creations originating from PSExec and WMI commands",
+14, "Block persistence through WMI event subscription",
+15, "Block all Office applications from creating child processes",
+16, "Block use of copied or impersonated system tools",
+17, "Use advanced protection against ransomware",
+18, "Enable 'Network Protection'",
+21, "Set controlled folder access to enabled or audit mode"
+];
+let Targets = materialize(
+    union
+        (NameMap | join kind=leftouter KB on ConfigurationName | project MatrixRow, ConfigurationId, Detail=ConfigurationName, DecodeMode=MatrixRow in (14,15,16,17)),
+        (KB | where ConfigurationSubcategory == "Attack Surface Reduction" and (ConfigurationName startswith "Block " or ConfigurationName == "Use advanced protection against ransomware")
+            | project MatrixRow=13, ConfigurationId, Detail=ConfigurationName, DecodeMode=true)
+    | distinct MatrixRow, ConfigurationId, Detail, DecodeMode
+);
+let ConfigurationCounts =
+    Targets
+    | join kind=leftouter (
+        DeviceTvmSecureConfigurationAssessment
+        | where Timestamp between (ago(EvidenceFreshness) .. now())
+        | project DeviceId, ConfigurationId, Timestamp, IsApplicable, IsCompliant, SingleTextMode=iff(array_length(Context)==1 and array_length(Context[0])==1 and gettype(Context[0][0])=="string", tostring(Context[0][0]), "")
+        | lookup kind=inner (Targets | where isnotempty(ConfigurationId) | distinct ConfigurationId) on ConfigurationId
+        | join kind=leftsemi hint.strategy=shuffle (Devices | project DeviceId) on DeviceId
+        | summarize hint.strategy=shuffle arg_max(Timestamp, IsApplicable, IsCompliant, SingleTextMode) by DeviceId, ConfigurationId
+        | extend Mode=case(
+            IsApplicable == false, "Not applicable",
+            IsApplicable != true or isnull(IsApplicable), "Unknown",
+            SingleTextMode =~ "Audit", "Audit",
+            SingleTextMode =~ "Block", "Block",
+            SingleTextMode =~ "Warn", "Warn",
+            SingleTextMode in~ ("Off","Disabled"), "Disabled",
+            SingleTextMode =~ "Enabled", "Other",
+            "Unknown")
+        | summarize EvidenceDevices=count(), RawAudit=countif(Mode=="Audit"), RawBlock=countif(Mode=="Block"), RawWarn=countif(Mode=="Warn"), RawDisabled=countif(Mode=="Disabled"), RawOther=countif(Mode=="Other"), NotApplicableDevices=countif(Mode=="Not applicable"), CompliantAssessmentDevices=countif(IsApplicable==true and IsCompliant==true), NoncompliantAssessmentDevices=countif(IsApplicable==true and IsCompliant==false), OldestEvidence=min(Timestamp), Timestamp=max(Timestamp) by ConfigurationId
+    ) on ConfigurationId
+    | extend EvidenceDevices=coalesce(EvidenceDevices,long(0)), NotApplicableDevices=coalesce(NotApplicableDevices,long(0)), CompliantAssessmentDevices=coalesce(CompliantAssessmentDevices,long(0)), NoncompliantAssessmentDevices=coalesce(NoncompliantAssessmentDevices,long(0)), ReportedAuditDevices=iff(DecodeMode,coalesce(RawAudit,long(0)),long(0)), ReportedBlockDevices=iff(DecodeMode,coalesce(RawBlock,long(0)),long(0)), ReportedWarnDevices=iff(DecodeMode,coalesce(RawWarn,long(0)),long(0)), ReportedDisabledDevices=iff(DecodeMode,coalesce(RawDisabled,long(0)),long(0)), ReportedOtherDevices=iff(DecodeMode,coalesce(RawOther,long(0)),long(0))
+    | extend UnknownModeDevices=ScopeDevices-ReportedAuditDevices-ReportedBlockDevices-ReportedWarnDevices-ReportedDisabledDevices-ReportedOtherDevices-NotApplicableDevices
+    | project-away RawAudit, RawBlock, RawWarn, RawDisabled, RawOther
+    | extend EvidenceKind=iff(DecodeMode,"Reported ASR assessment mode","Assessment only");
+let Info = materialize(
+    DeviceTvmInfoGathering
+    | where Timestamp between (ago(EvidenceFreshness) .. now())
+    | project DeviceId, Timestamp, AdditionalFields=bag_pack("AvMode",AdditionalFields.AvMode,"AvModeDataRefreshTime",AdditionalFields.AvModeDataRefreshTime,"AvSignatureRing",AdditionalFields.AvSignatureRing,"AvPlatformRing",AdditionalFields.AvPlatformRing,"AvEngineRing",AdditionalFields.AvEngineRing)
+    | join kind=leftsemi hint.strategy=shuffle (Devices | project DeviceId) on DeviceId
+    | summarize hint.strategy=shuffle arg_max(Timestamp, AdditionalFields) by DeviceId
+    | project DeviceId, InfoTime=Timestamp, AdditionalFields
+);
+let AvCounts =
+    Devices
+    | project DeviceId
+    | join kind=leftouter hint.strategy=shuffle Info on DeviceId
+    | extend AvMode=tostring(AdditionalFields.AvMode), Refresh=todatetime(AdditionalFields.AvModeDataRefreshTime)
+    | extend Fresh=isnotnull(InfoTime) and isnotnull(Refresh) and Refresh between (ago(EvidenceFreshness) .. now())
+    | extend Known=Fresh and AvMode in ("0","1","2","3","4","5")
+    | summarize EvidenceDevices=countif(Known), ReportedBlockDevices=countif(Known and AvMode=="4"), ReportedDisabledDevices=countif(Known and AvMode=="3"), ReportedOtherDevices=countif(Known and AvMode in ("0","1","2","5")), UnknownModeDevices=countif(not(Known)), OldestEvidence=minif(Refresh, Known), Timestamp=maxif(Refresh, Known)
+    | extend MatrixRow=61, Detail="Antivirus running mode", EvidenceKind="Reported running mode", ReportedAuditDevices=long(0), ReportedWarnDevices=long(0), NotApplicableDevices=long(0), CompliantAssessmentDevices=long(null), NoncompliantAssessmentDevices=long(null);
+let RingRecords =
+    Info
+    | mv-expand Detail=dynamic(["AvSignatureRing","AvPlatformRing","AvEngineRing"]) to typeof(string)
+    | where isnotempty(tostring(AdditionalFields[Detail]))
+    | project MatrixRow=5, Detail, DeviceId, Timestamp=InfoTime, EvidenceKind="Reported ring identifier";
+let InventoryRecords =
+    union
+        (Devices | project MatrixRow=51, Detail="Onboarded device IDs", DeviceId, Timestamp, EvidenceKind="Inventory snapshot"),
+        (Devices | where isnotempty(SensorHealthState) | project MatrixRow=63, Detail="Reported sensor state presence", DeviceId, Timestamp, EvidenceKind="Reported sensor state"),
+        (Devices | where isnotempty(SensorHealthState) | project MatrixRow=63, Detail=strcat("SensorHealthState: ", SensorHealthState), DeviceId, Timestamp, EvidenceKind="Reported sensor state"),
+        (Devices | where (OSPlatform startswith "mac" or OSPlatform startswith "Linux") and isnotempty(ClientVersion) | project MatrixRow=66, Detail="Onboarded macOS or Linux with reported agent version", DeviceId, Timestamp, EvidenceKind="Inventory snapshot"),
+        (Devices | where OSPlatform startswith "Windows" and isnotempty(ClientVersion) | project MatrixRow=67, Detail="Onboarded Windows with reported agent version", DeviceId, Timestamp, EvidenceKind="Inventory snapshot"),
+        (Devices | extend DiscoverySources=tostring(column_ifexists("DiscoverySources", "")) | where isnotempty(DiscoverySources) and DiscoverySources !in ("[]","{}","null") | project MatrixRow=70, Detail="Reported discovery sources", DeviceId, Timestamp, EvidenceKind="Inventory metadata"),
+        (Devices | where isnotempty(MachineGroup) or isnotempty(RegistryDeviceTag) or (isnotempty(DeviceManualTags) and DeviceManualTags !in ("[]","{}","null")) or (isnotempty(DeviceDynamicTags) and DeviceDynamicTags !in ("[]","{}","null")) | project MatrixRow=72, Detail="Reported group or tags", DeviceId, Timestamp, EvidenceKind="Inventory metadata"),
+        (Devices | where OSPlatform startswith "Windows" | project MatrixRow=81, Detail="Windows platform", DeviceId, Timestamp, EvidenceKind="Inventory snapshot"),
+        (Devices | where OSPlatform startswith "mac" | project MatrixRow=82, Detail="macOS platform", DeviceId, Timestamp, EvidenceKind="Inventory snapshot"),
+        (Devices | where OSPlatform startswith "Linux" | project MatrixRow=83, Detail="Linux platform", DeviceId, Timestamp, EvidenceKind="Inventory snapshot"),
+        (Devices | where OSPlatform in~ ("Android","iOS") | project MatrixRow=84, Detail="Mobile platform", DeviceId, Timestamp, EvidenceKind="Inventory snapshot"),
+        (DeviceTvmSoftwareInventory | project DeviceId | join kind=leftsemi hint.strategy=shuffle (Devices | project DeviceId) on DeviceId | summarize hint.strategy=shuffle by DeviceId | project MatrixRow=50, Detail="Current software inventory presence", DeviceId, Timestamp=datetime(null), EvidenceKind="Current inventory snapshot without row timestamp"),
+        (DeviceTvmSoftwareVulnerabilities | project DeviceId | join kind=leftsemi hint.strategy=shuffle (Devices | project DeviceId) on DeviceId | summarize hint.strategy=shuffle by DeviceId | project MatrixRow=52, Detail="Current CVE finding presence", DeviceId, Timestamp=datetime(null), EvidenceKind="Current finding snapshot without row timestamp"),
+        (Assessments | project MatrixRow=53, Detail="Recent configuration assessment presence", DeviceId, Timestamp=AssessmentTime, EvidenceKind="Assessment presence"),
+        (Assessments | project MatrixRow=57, Detail="Recent assessment backing recommendations", DeviceId, Timestamp=AssessmentTime, EvidenceKind="Assessment presence"),
+        RingRecords;
+let EventRecords =
+    union
+        (DeviceEvents | where Timestamp between (ago(EventLookback) .. now()) | summarize hint.strategy=shuffle Timestamp=max(Timestamp) by DeviceId | project MatrixRow=27, Detail="DeviceEvents", DeviceId, Timestamp, EvidenceKind="Observed events only"),
+        (DeviceProcessEvents | where Timestamp between (ago(EventLookback) .. now()) | summarize hint.strategy=shuffle Timestamp=max(Timestamp) by DeviceId | project MatrixRow=31, Detail="DeviceProcessEvents", DeviceId, Timestamp, EvidenceKind="Observed events only"),
+        (DeviceFileEvents | where Timestamp between (ago(EventLookback) .. now()) | summarize hint.strategy=shuffle Timestamp=max(Timestamp) by DeviceId | project MatrixRow=31, Detail="DeviceFileEvents", DeviceId, Timestamp, EvidenceKind="Observed events only"),
+        (DeviceLogonEvents | where Timestamp between (ago(EventLookback) .. now()) | summarize hint.strategy=shuffle Timestamp=max(Timestamp) by DeviceId | project MatrixRow=31, Detail="DeviceLogonEvents", DeviceId, Timestamp, EvidenceKind="Observed events only"),
+        (DeviceProcessEvents | where Timestamp between (ago(EventLookback) .. now()) | summarize hint.strategy=shuffle Timestamp=max(Timestamp) by DeviceId | project MatrixRow=65, Detail="Process event presence", DeviceId, Timestamp, EvidenceKind="Observed events only");
+let PresenceTargets = datatable(MatrixRow:long, Detail:string, EvidenceKind:string)
+[
+5,"AvSignatureRing","Reported ring identifier", 5,"AvPlatformRing","Reported ring identifier", 5,"AvEngineRing","Reported ring identifier",
+27,"DeviceEvents","Observed events only", 31,"DeviceProcessEvents","Observed events only", 31,"DeviceFileEvents","Observed events only", 31,"DeviceLogonEvents","Observed events only",
+50,"Current software inventory presence","Current inventory snapshot without row timestamp", 51,"Onboarded device IDs","Inventory snapshot", 52,"Current CVE finding presence","Current finding snapshot without row timestamp",
+53,"Recent configuration assessment presence","Assessment presence", 57,"Recent assessment backing recommendations","Assessment presence",
+63,"Reported sensor state presence","Reported sensor state", 65,"Process event presence","Observed events only",
+66,"Onboarded macOS or Linux with reported agent version","Inventory snapshot", 67,"Onboarded Windows with reported agent version","Inventory snapshot",
+70,"Reported discovery sources","Inventory metadata", 72,"Reported group or tags","Inventory metadata",
+81,"Windows platform","Inventory snapshot", 82,"macOS platform","Inventory snapshot", 83,"Linux platform","Inventory snapshot", 84,"Mobile platform","Inventory snapshot"
+];
+let PresenceCounts =
+    union
+        (union InventoryRecords, EventRecords
+            | join kind=leftsemi hint.strategy=shuffle (Devices | project DeviceId) on DeviceId
+            | summarize hint.strategy=shuffle Timestamp=max(Timestamp) by MatrixRow, Detail, EvidenceKind, DeviceId
+            | summarize EvidenceDevices=count(), OldestEvidence=min(Timestamp), Timestamp=max(Timestamp) by MatrixRow, Detail, EvidenceKind),
+        (PresenceTargets | extend EvidenceDevices=long(0), OldestEvidence=datetime(null), Timestamp=datetime(null))
+    | summarize EvidenceDevices=sum(EvidenceDevices), OldestEvidence=min(OldestEvidence), Timestamp=max(Timestamp) by MatrixRow, Detail, EvidenceKind
+    | extend ReportedAuditDevices=long(null), ReportedBlockDevices=long(null), ReportedWarnDevices=long(null), ReportedDisabledDevices=long(null), ReportedOtherDevices=long(null), UnknownModeDevices=long(null), NotApplicableDevices=long(null), CompliantAssessmentDevices=long(null), NoncompliantAssessmentDevices=long(null);
+Matrix
+| join kind=leftouter (union ConfigurationCounts, AvCounts, PresenceCounts) on MatrixRow
+| extend EvidenceKind=iff(isempty(EvidenceKind),"Unsupported by this query",EvidenceKind), Detail=iff(isempty(Detail),Capability,Detail)
+| extend ScopeDeviceIds=ScopeDevices, UserCoverage=long(null), UserCoverageMeaning="Not established; device evidence is not user policy assignment", ScopeWindow=ScopeLookback, AssessmentWindow=EvidenceFreshness, EventWindow=EventLookback
+| project MatrixRow, Capability, Detail, ConfigurationId, EvidenceKind, ScopeDeviceIds, EvidenceDevices, ReportedAuditDevices, ReportedBlockDevices, ReportedWarnDevices, ReportedDisabledDevices, ReportedOtherDevices, UnknownModeDevices, NotApplicableDevices, CompliantAssessmentDevices, NoncompliantAssessmentDevices, UserCoverage, UserCoverageMeaning, OldestEvidence, Timestamp, ScopeWindow, AssessmentWindow, EventWindow, CoverageNote
+| order by MatrixRow asc, Detail asc

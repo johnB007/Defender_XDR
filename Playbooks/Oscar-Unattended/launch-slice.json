@@ -1,0 +1,245 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "0.1.0.0",
+  "parameters": {
+    "WorkflowName": {"type": "string", "defaultValue": "Oscar-Unattended"},
+    "Location": {"type": "string", "defaultValue": "eastus"},
+    "OperatorObjectId": {"type": "string"},
+    "IdentityResourceId": {"type": "string"},
+    "StorageAccount": {"type": "string"},
+    "AdmissionContainer": {"type": "string"},
+    "MachineId": {"type": "string"},
+    "ExpectedComputerName": {"type": "string"},
+    "CollectorArguments": {"type": "securestring", "metadata": {"description": "Reviewed collector trust, package, case and deadline arguments only. No Action, Mode, JobId, TemporaryTask or ExpectedComputerName overrides. No reusable package credential."}}
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('WorkflowName')]",
+      "location": "[parameters('Location')]",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {"[parameters('IdentityResourceId')]": {}}
+      },
+      "tags": {"purpose": "Oscar local preparation only", "completionBoundary": "LR result ingestion not implemented"},
+      "properties": {
+        "state": "Disabled",
+        "accessControl": {
+          "triggers": {
+            "sasAuthenticationPolicy": {"state": "Disabled"},
+            "openAuthenticationPolicies": {
+              "policies": {
+                "ApprovedOperator": {
+                  "type": "AAD",
+                  "claims": [
+                    {"name": "iss", "value": "[concat('https://sts.windows.net/', subscription().tenantId, '/')]"},
+                    {"name": "tid", "value": "[subscription().tenantId]"},
+                    {"name": "aud", "value": "https://management.core.windows.net/"},
+                    {"name": "oid", "value": "[parameters('OperatorObjectId')]"}
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "parameters": {
+          "IdentityResourceId": {"value": "[parameters('IdentityResourceId')]"},
+          "BlobEndpoint": {"value": "[reference(resourceId('Microsoft.Storage/storageAccounts', parameters('StorageAccount')), '2023-05-01').primaryEndpoints.blob]"},
+          "AdmissionContainer": {"value": "[parameters('AdmissionContainer')]"},
+          "MachineId": {"value": "[parameters('MachineId')]"},
+          "ExpectedComputerName": {"value": "[parameters('ExpectedComputerName')]"},
+          "CollectorArguments": {"value": "[parameters('CollectorArguments')]"}
+        },
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "0.1.0.0",
+          "parameters": {
+            "IdentityResourceId": {"type": "String"},
+            "BlobEndpoint": {"type": "String"},
+            "AdmissionContainer": {"type": "String"},
+            "MachineId": {"type": "String"},
+            "ExpectedComputerName": {"type": "String"},
+            "CollectorArguments": {"type": "SecureString"}
+          },
+          "triggers": {
+            "manual": {
+              "type": "Request",
+              "kind": "Http",
+              "inputs": {"schema": {"type": "object"}},
+              "runtimeConfiguration": {"concurrency": {"runs": 1}}
+            }
+          },
+          "actions": {
+            "Admission_schema": {
+              "type": "ParseJson",
+              "inputs": {
+                "content": "@triggerBody()",
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["jobId"],
+                  "properties": {"jobId": {"type": "string", "minLength": 32, "maxLength": 32}}
+                }
+              },
+              "runAfter": {}
+            },
+            "Initialize_state": {
+              "type": "InitializeVariable",
+              "inputs": {"variables": [{"name": "ActionState", "type": "string", "value": "Pending"}]},
+              "runAfter": {"Admission_schema": ["Succeeded"]}
+            },
+            "Validate_admission": {
+              "type": "If",
+              "expression": "@and(equals(length(body('Admission_schema')?['jobId']),32),equals(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(body('Admission_schema')?['jobId'],'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f',''),''),not(empty(parameters('CollectorArguments'))),not(contains(toLower(parameters('CollectorArguments')),'-action')),not(contains(toLower(parameters('CollectorArguments')),'-mode')),not(contains(toLower(parameters('CollectorArguments')),'-job')),not(contains(toLower(parameters('CollectorArguments')),'-temporary')),not(contains(toLower(parameters('CollectorArguments')),'-expected')))",
+              "actions": {
+                "Claim_admission": {
+                  "type": "Http",
+                  "inputs": {
+                    "method": "PUT",
+                    "uri": "@concat(parameters('BlobEndpoint'),parameters('AdmissionContainer'),'/admission/',parameters('MachineId'),'/',body('Admission_schema')?['jobId'],'.json')",
+                    "headers": {"x-ms-version": "2023-11-03", "x-ms-blob-type": "BlockBlob", "If-None-Match": "*", "Content-Type": "application/json"},
+                    "body": {"jobId": "@body('Admission_schema')?['jobId']", "machineId": "@parameters('MachineId')", "runId": "@workflow().run.name", "state": "Claimed_NoAutomaticRedispatch"},
+                    "authentication": {"type": "ManagedServiceIdentity", "audience": "https://storage.azure.com/", "identity": "@parameters('IdentityResourceId')"},
+                    "retryPolicy": {"type": "none"}
+                  },
+                  "runAfter": {},
+                  "runtimeConfiguration": {"secureData": {"properties": ["inputs", "outputs"]}}
+                },
+                "Read_device": {
+                  "type": "Http",
+                  "inputs": {
+                    "method": "GET",
+                    "uri": "@concat('https://api.security.microsoft.com/api/machines/',parameters('MachineId'))",
+                    "authentication": {"type": "ManagedServiceIdentity", "audience": "https://api.securitycenter.microsoft.com", "identity": "@parameters('IdentityResourceId')"},
+                    "retryPolicy": {"type": "none"}
+                  },
+                  "runAfter": {"Claim_admission": ["Succeeded"]},
+                  "runtimeConfiguration": {"secureData": {"properties": ["inputs", "outputs"]}}
+                },
+                "Pinned_device": {
+                  "type": "If",
+                  "expression": "@and(equals(body('Read_device')?['id'],parameters('MachineId')),equals(toLower(body('Read_device')?['computerDnsName']),toLower(parameters('ExpectedComputerName'))))",
+                  "actions": {
+                    "Dispatch_collection": {
+                      "type": "Http",
+                      "inputs": {
+                        "method": "POST",
+                        "uri": "@concat('https://api.security.microsoft.com/api/machines/',parameters('MachineId'),'/runliveresponse')",
+                        "body": {
+                          "Comment": "@concat('Oscar admitted collection ',body('Admission_schema')?['jobId'])",
+                          "Commands": [{"type": "RunScript", "params": [
+                            {"key": "ScriptName", "value": "Invoke-OscarLR.ps1"},
+                            {"key": "Args", "value": "@concat('-Action Start -Mode Real -TemporaryTask -JobId ',body('Admission_schema')?['jobId'],' -ExpectedComputerName ',parameters('ExpectedComputerName'),' ',parameters('CollectorArguments'))"}
+                          ]}]
+                        },
+                        "authentication": {"type": "ManagedServiceIdentity", "audience": "https://api.securitycenter.microsoft.com", "identity": "@parameters('IdentityResourceId')"},
+                        "retryPolicy": {"type": "none"}
+                      },
+                      "runAfter": {},
+                      "runtimeConfiguration": {"secureData": {"properties": ["inputs", "outputs"]}}
+                    },
+                    "Dispatch_uncertain": {
+                      "type": "Terminate",
+                      "inputs": {"runStatus": "Failed", "runError": {"code": "NeedsReconciliation", "message": "Dispatch failed or timed out. Preserve admission. Never replay POST or allocate a replacement job automatically."}},
+                      "runAfter": {"Dispatch_collection": ["Failed", "TimedOut"]}
+                    },
+                    "Record_action": {
+                      "type": "Http",
+                      "inputs": {
+                        "method": "PUT",
+                        "uri": "@concat(parameters('BlobEndpoint'),parameters('AdmissionContainer'),'/actions/',body('Admission_schema')?['jobId'],'.json')",
+                        "headers": {"x-ms-version": "2023-11-03", "x-ms-blob-type": "BlockBlob", "If-None-Match": "*", "Content-Type": "application/json"},
+                        "body": {"jobId": "@body('Admission_schema')?['jobId']", "machineId": "@parameters('MachineId')", "actionId": "@body('Dispatch_collection')?['id']", "runId": "@workflow().run.name", "state": "LaunchAccepted_NotCollectionComplete"},
+                        "authentication": {"type": "ManagedServiceIdentity", "audience": "https://storage.azure.com/", "identity": "@parameters('IdentityResourceId')"},
+                        "retryPolicy": {"type": "none"}
+                      },
+                      "runAfter": {"Dispatch_collection": ["Succeeded"]},
+                      "runtimeConfiguration": {"secureData": {"properties": ["inputs", "outputs"]}}
+                    },
+                    "Poll_launch": {
+                      "type": "Until",
+                      "expression": "@contains(createArray('Succeeded','Failed','Cancelled','TimeOut'),variables('ActionState'))",
+                      "limit": {"count": 80, "timeout": "PT25M"},
+                      "actions": {
+                        "Delay_poll": {"type": "Wait", "inputs": {"interval": {"count": 15, "unit": "Second"}}, "runAfter": {}},
+                        "Read_action": {
+                          "type": "Http",
+                          "inputs": {
+                            "method": "GET",
+                            "uri": "@concat('https://api.security.microsoft.com/api/machineactions/',encodeURIComponent(body('Dispatch_collection')?['id']))",
+                            "authentication": {"type": "ManagedServiceIdentity", "audience": "https://api.securitycenter.microsoft.com", "identity": "@parameters('IdentityResourceId')"},
+                            "retryPolicy": {"type": "none"}
+                          },
+                          "runAfter": {"Delay_poll": ["Succeeded"]},
+                          "runtimeConfiguration": {"secureData": {"properties": ["inputs", "outputs"]}}
+                        },
+                        "Update_action_state": {
+                          "type": "SetVariable",
+                          "inputs": {"name": "ActionState", "value": "@if(equals(body('Read_action')?['machineId'],parameters('MachineId')),coalesce(body('Read_action')?['status'],'Unknown'),'Failed')"},
+                          "runAfter": {"Read_action": ["Succeeded"]}
+                        }
+                      },
+                      "runAfter": {"Record_action": ["Succeeded"]}
+                    },
+                    "Action_record_uncertain": {
+                      "type": "Terminate",
+                      "inputs": {"runStatus": "Failed", "runError": {"code": "NeedsReconciliation", "message": "Launch may be accepted but durable action receipt failed. Preserve admission and workflow history. Never redispatch."}},
+                      "runAfter": {"Record_action": ["Failed", "TimedOut"]}
+                    },
+                    "Launch_poll_incomplete": {
+                      "type": "Terminate",
+                      "inputs": {"runStatus": "Failed", "runError": {"code": "NeedsReconciliation", "message": "Launch action polling failed or exceeded its bound. Preserve action ID. Never redispatch."}},
+                      "runAfter": {"Poll_launch": ["Failed", "TimedOut"]}
+                    },
+                    "Validate_launch_result": {
+                      "type": "If",
+                      "expression": "@and(equals(variables('ActionState'),'Succeeded'),equals(body('Read_action')?['type'],'LiveResponse'),equals(length(coalesce(body('Read_action')?['commands'],json('[]'))),1),equals(first(body('Read_action')?['commands'])?['commandStatus'],'Completed'),empty(first(body('Read_action')?['commands'])?['errors']))",
+                      "actions": {
+                        "Request_status": {
+                          "type": "Http",
+                          "inputs": {
+                            "method": "POST",
+                            "uri": "@concat('https://api.security.microsoft.com/api/machines/',parameters('MachineId'),'/runliveresponse')",
+                            "body": {
+                              "Comment": "@concat('Oscar status only ',body('Admission_schema')?['jobId'])",
+                              "Commands": [{"type": "RunScript", "params": [
+                                {"key": "ScriptName", "value": "Invoke-OscarLR.ps1"},
+                                {"key": "Args", "value": "@concat('-Action Status -JobId ',body('Admission_schema')?['jobId'])"}
+                              ]}]
+                            },
+                            "authentication": {"type": "ManagedServiceIdentity", "audience": "https://api.securitycenter.microsoft.com", "identity": "@parameters('IdentityResourceId')"},
+                            "retryPolicy": {"type": "none"}
+                          },
+                          "runAfter": {},
+                          "runtimeConfiguration": {"secureData": {"properties": ["inputs", "outputs"]}}
+                        },
+                        "Result_ingestion_not_implemented": {
+                          "type": "Terminate",
+                          "inputs": {"runStatus": "Failed", "runError": {"code": "ResultIngestionNotImplemented", "message": "Preparation slice only. Status action accepted; completion, transcript decoding, chunk staging, transfer, copy and mail are not implemented. Preserve this run and action history."}},
+                          "runAfter": {"Request_status": ["Succeeded"]}
+                        },
+                        "Status_uncertain": {
+                          "type": "Terminate",
+                          "inputs": {"runStatus": "Failed", "runError": {"code": "NeedsReconciliation", "message": "Status POST failed or timed out. Do not redispatch collection."}},
+                          "runAfter": {"Request_status": ["Failed", "TimedOut"]}
+                        }
+                      },
+                      "else": {"actions": {"Launch_rejected": {"type": "Terminate", "inputs": {"runStatus": "Failed", "runError": {"code": "LaunchNotConfirmed", "message": "Action did not complete cleanly. Preserve admission and reconcile. Never redispatch."}}, "runAfter": {}}}},
+                      "runAfter": {"Poll_launch": ["Succeeded"]}
+                    }
+                  },
+                  "else": {"actions": {"Device_rejected": {"type": "Terminate", "inputs": {"runStatus": "Failed", "runError": {"code": "PinnedDeviceMismatch", "message": "No endpoint launch permitted."}}, "runAfter": {}}}},
+                  "runAfter": {"Read_device": ["Succeeded"]}
+                }
+              },
+              "else": {"actions": {"Admission_rejected": {"type": "Terminate", "inputs": {"runStatus": "Failed", "runError": {"code": "AdmissionRejected", "message": "Lowercase 32 hex job ID and reviewed collector arguments required."}}, "runAfter": {}}}},
+              "runAfter": {"Initialize_state": ["Succeeded"]}
+            }
+          },
+          "outputs": {}
+        }
+      }
+    }
+  ]
+}

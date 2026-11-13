@@ -1,0 +1,10 @@
+// 1. Latest onboarded, unmerged device IDs seen within 7 days.
+// Lab Defender validation passed: 1 result row.
+// Customer scale and SOC-Central workspace execution remain unverified.
+let Lookback = 7d;
+DeviceInfo
+| where Timestamp between (ago(Lookback) .. now())
+| project DeviceId, Timestamp, OnboardingStatus, MergedToDeviceId
+| summarize hint.strategy=shuffle arg_max(Timestamp, OnboardingStatus, MergedToDeviceId) by DeviceId
+| where OnboardingStatus =~ "Onboarded" and isempty(MergedToDeviceId) and isnotempty(DeviceId)
+| summarize ScopeDevices=count(), OldestRecord=min(Timestamp), LatestRecord=max(Timestamp)

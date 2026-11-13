@@ -1,0 +1,74 @@
+let Lookback = 7d;
+let Scope = materialize(
+    DeviceInfo
+    | where Timestamp between (ago(Lookback) .. now())
+    | project DeviceId, Timestamp, OnboardingStatus, MergedToDeviceId
+    | summarize hint.strategy=shuffle arg_max(Timestamp, OnboardingStatus, MergedToDeviceId) by DeviceId
+    | where OnboardingStatus =~ "Onboarded" and isempty(MergedToDeviceId) and isnotempty(DeviceId)
+    | project DeviceId
+);
+let ScopeCount = toscalar(Scope | count);
+let Settings = materialize(
+    DeviceTvmSecureConfigurationAssessmentKB
+    | where ConfigurationSubcategory == "Attack Surface Reduction" or ConfigurationName in~ (
+        "Turn on Microsoft Defender Antivirus",
+        "Turn on real-time protection",
+        "Turn on Microsoft Defender Antivirus real-time protection for Linux",
+        "Enable Microsoft Defender Antivirus real-time behavior monitoring",
+        "Turn on PUA protection in block mode",
+        "Turn on Microsoft Defender Antivirus PUA protection in block mode for Linux",
+        "Turn on Tamper Protection",
+        "Enable cloud-delivered protection",
+        "Enable Microsoft Defender Antivirus cloud-delivered protection for Linux",
+        "Enable 'Network Protection'",
+        "Set controlled folder access to enabled or audit mode")
+    | project ConfigurationId, ConfigurationName, IsASR=ConfigurationSubcategory == "Attack Surface Reduction"
+    | summarize take_any(ConfigurationName, IsASR) by ConfigurationId
+);
+let Counts =
+    DeviceTvmSecureConfigurationAssessment
+    | where Timestamp between (ago(Lookback) .. now())
+    | lookup kind=inner (Settings | project ConfigurationId, IsASR) on ConfigurationId
+    | project DeviceId, ConfigurationId, Timestamp, IsASR, IsApplicable, IsCompliant,
+        ModeText=iff(array_length(Context)==1 and array_length(Context[0])==1 and gettype(Context[0][0])=="string", tostring(Context[0][0]), "")
+    | join kind=leftsemi hint.strategy=shuffle Scope on DeviceId
+    | summarize hint.strategy=shuffle arg_max(Timestamp, IsASR, IsApplicable, IsCompliant, ModeText) by DeviceId, ConfigurationId
+    | extend Mode=case(
+        IsApplicable == false, "Not applicable",
+        IsApplicable != true or isnull(IsApplicable) or not(IsASR), "Unknown",
+        ModeText =~ "Audit", "Audit",
+        ModeText =~ "Block", "Block",
+        ModeText =~ "Warn", "Warn",
+        ModeText in~ ("Off","Disabled"), "Disabled",
+        ModeText =~ "Enabled", "Other",
+        "Unknown")
+    | summarize AssessedDevices=count(),
+        AuditDevices=countif(Mode=="Audit"),
+        BlockDevices=countif(Mode=="Block"),
+        WarnDevices=countif(Mode=="Warn"),
+        DisabledDevices=countif(Mode=="Disabled"),
+        OtherModeDevices=countif(Mode=="Other"),
+        NotApplicableDevices=countif(Mode=="Not applicable"),
+        CompliantDevices=countif(IsApplicable==true and IsCompliant==true),
+        NoncompliantDevices=countif(IsApplicable==true and IsCompliant==false),
+        OldestAssessment=min(Timestamp), LatestAssessment=max(Timestamp) by ConfigurationId;
+Settings
+| join kind=leftouter Counts on ConfigurationId
+| extend ScopeDevices=ScopeCount,
+    AssessedDevices=coalesce(AssessedDevices,long(0)),
+    AuditDevices=coalesce(AuditDevices,long(0)),
+    BlockDevices=coalesce(BlockDevices,long(0)),
+    WarnDevices=coalesce(WarnDevices,long(0)),
+    DisabledDevices=coalesce(DisabledDevices,long(0)),
+    OtherModeDevices=coalesce(OtherModeDevices,long(0)),
+    NotApplicableDevices=coalesce(NotApplicableDevices,long(0)),
+    CompliantDevices=coalesce(CompliantDevices,long(0)),
+    NoncompliantDevices=coalesce(NoncompliantDevices,long(0))
+| extend UnknownModeDevices=ScopeDevices-AuditDevices-BlockDevices-WarnDevices-DisabledDevices-OtherModeDevices-NotApplicableDevices,
+    MissingAssessmentDevices=ScopeDevices-AssessedDevices,
+    ModeEvidence=iff(IsASR,"Explicit ASR Context only","Mode not established; compliance is separate")
+| project Setting=ConfigurationName, ConfigurationId, ModeEvidence, ScopeDevices, AssessedDevices,
+    AuditDevices, BlockDevices, WarnDevices, DisabledDevices, OtherModeDevices, UnknownModeDevices,
+    NotApplicableDevices, MissingAssessmentDevices, CompliantDevices, NoncompliantDevices,
+    OldestAssessment, LatestAssessment
+| order by Setting asc

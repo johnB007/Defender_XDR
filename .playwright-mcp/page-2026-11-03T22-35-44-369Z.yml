@@ -1,0 +1,422 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - generic [ref=e3]: Operator handoff · Commercial lab pilot
+    - heading "Oscar, one stage at a time" [level=1] [ref=e4]
+    - paragraph [ref=e5]: A small MDE Live Response worker obtains the full Oscar package from private Azure Blob storage. The host retrieves the evidence, verifies it and emails temporary download links.
+    - paragraph [ref=e6]:
+      - button "Use light theme" [ref=e7] [cursor=pointer]
+      - button "Print or save PDF" [ref=e8] [cursor=pointer]
+    - generic [ref=e9]:
+      - strong [ref=e10]: Live smoke is running.
+      - text: Actual host MDE access now returns HTTP 200 after correcting the cached token audience. Private Blob and restricted mailbox checks pass. The scheduled runner is processing the existing collection; no new collection or deletion is included.
+    - paragraph [ref=e11]: Prepared November 3, 2026. No credentials, archive passwords or signed download URLs are included. This guide describes the existing lab implementation, not a Government deployment certification.
+  - navigation "Deployment stages" [ref=e12]:
+    - link "Overview" [ref=e13] [cursor=pointer]:
+      - /url: "#overview"
+    - link "1 Identity" [ref=e14] [cursor=pointer]:
+      - /url: "#identity"
+    - link "2 Blob" [ref=e15] [cursor=pointer]:
+      - /url: "#blob"
+    - link "3 MDE" [ref=e16] [cursor=pointer]:
+      - /url: "#mde"
+    - link "4 Mail" [ref=e17] [cursor=pointer]:
+      - /url: "#mail"
+    - link "5 Host" [ref=e18] [cursor=pointer]:
+      - /url: "#host"
+    - link "6 Run" [ref=e19] [cursor=pointer]:
+      - /url: "#run"
+    - link "7 Retention" [ref=e20] [cursor=pointer]:
+      - /url: "#retain"
+    - link "Smoke results" [ref=e21] [cursor=pointer]:
+      - /url: "#proof"
+    - link "Files" [ref=e22] [cursor=pointer]:
+      - /url: "#package"
+  - main [ref=e23]:
+    - generic [ref=e24]:
+      - heading "Start here" [level=2] [ref=e25]
+      - paragraph [ref=e26]:
+        - strong [ref=e27]: This is an existing Windows host solution.
+        - text: The running components are Python, a protected SQLite journal and a Windows scheduled task. The older Logic App ARM template is not the active workflow and must not be used as the deployment shortcut.
+      - list [ref=e28]:
+        - listitem [ref=e29]: Set up one host identity, private storage and a restricted sender mailbox.
+        - listitem [ref=e30]: Upload only the small worker to the MDE library. Keep the intact vendor ZIP in private Blob storage.
+        - listitem [ref=e31]: Place an approved stable job request in the protected host queue.
+        - listitem [ref=e32]: The host resumes the job, validates status, verifies each evidence part and sends the analyst links.
+        - listitem [ref=e33]: The analyst downloads and checks every hash. Evidence remains on hold until an explicit confirmation.
+      - paragraph [ref=e34]:
+        - strong [ref=e35]: "Current lab:"
+        - text: host
+        - code [ref=e36]: AVDLAB-ADMIN01
+        - text: ", endpoint"
+        - code [ref=e37]: 324-UM-DEFCON30
+        - text: ", storage"
+        - code [ref=e38]: dc007backup882d9ca8
+        - text: . This worker is deliberately restricted to that endpoint. Changing the device is an engineering and approval task, not just changing one JSON field.
+      - paragraph [ref=e39]:
+        - strong [ref=e40]: "Owners:"
+        - text: Azure administrator handles identity and storage. Defender administrator handles MDE permissions and library. Exchange administrator handles mail scope. Operator runs approved jobs. Analyst validates downloads and holds.
+    - generic [ref=e41]:
+      - generic [ref=e42]: Stage 1 · Azure administrator
+      - heading "Give the host its identity" [level=2] [ref=e43]
+      - paragraph [ref=e44]:
+        - strong [ref=e45]: "What it does:"
+        - text: lets the host call Azure, MDE and Graph without storing a password or application secret.
+      - list [ref=e46]:
+        - listitem [ref=e47]:
+          - text: Use one approved Windows Azure VM with a system assigned managed identity. The lab reuses the existing identity on
+          - code [ref=e48]: AVDLAB-ADMIN01
+          - text: .
+        - listitem [ref=e49]: Record tenant ID, subscription ID, identity object ID and identity application ID from Azure and Entra. Object ID and application ID are different values.
+        - listitem [ref=e50]:
+          - text: In protected
+          - code [ref=e51]: config.json
+          - text: ", set"
+          - code [ref=e52]: authMode
+          - text: to
+          - code [ref=e53]: ManagedIdentity
+          - text: ", pin"
+          - code [ref=e54]: tenantId
+          - text: and
+          - code [ref=e55]: principalId
+          - text: ", and set"
+          - code [ref=e56]: clientId
+          - text: to
+          - code [ref=e57]: "null"
+          - text: for this system assigned identity.
+        - listitem [ref=e58]:
+          - text: Keep
+          - code [ref=e59]: executionApproved
+          - text: and
+          - code [ref=e60]: senderApproved
+          - text: false until the remaining stages pass.
+      - paragraph [ref=e61]:
+        - strong [ref=e62]: "Pass check:"
+        - text: the IMDS token tenant and principal match the protected configuration. Do not print or save the access token.
+      - group [ref=e63]:
+        - generic "Identity boundary" [ref=e64] [cursor=pointer]
+    - generic [ref=e65]:
+      - generic [ref=e66]: Stage 2 · Azure administrator
+      - heading "Create two private containers" [level=2] [ref=e67]
+      - paragraph [ref=e68]:
+        - strong [ref=e69]: "What it does:"
+        - text: stores the reusable package separately from temporary forensic results. Both containers must be private.
+      - table [ref=e71]:
+        - rowgroup [ref=e72]:
+          - row [ref=e73]:
+            - columnheader "Target" [ref=e74]
+            - columnheader "Host identity role" [ref=e75]
+            - columnheader "Purpose" [ref=e76]
+        - rowgroup [ref=e77]:
+          - row [ref=e78]:
+            - cell [ref=e79]:
+              - code [ref=e80]: oscar-packages
+              - text: container
+            - cell "Storage Blob Data Reader" [ref=e81]
+            - cell "Read the approved intact Oscar ZIP." [ref=e82]
+          - row [ref=e83]:
+            - cell [ref=e84]:
+              - code [ref=e85]: oscar-results
+              - text: container
+            - cell "Storage Blob Data Contributor" [ref=e86]
+            - cell "Publish and verify evidence. This role also permits deletion, but the runner requires separate hold and receipt gates." [ref=e87]
+          - row [ref=e88]:
+            - cell "Storage account" [ref=e89]
+            - cell "Storage Blob Delegator" [ref=e90]
+            - cell "Issue short lived user delegation SAS links without account keys." [ref=e91]
+      - list [ref=e92]:
+        - listitem [ref=e93]: Create or reuse the approved storage account. Disable anonymous access and leave both containers private.
+        - listitem [ref=e94]:
+          - text: Upload
+          - code [ref=e95]: Oscar_3.26_05_2026.zip
+          - text: to
+          - code [ref=e96]: oscar-packages
+          - text: . Do not split or alter the ZIP.
+        - listitem [ref=e97]: Apply the three roles above to the exact host identity at the stated scopes.
+        - listitem [ref=e98]:
+          - text: Set
+          - code [ref=e99]: storageAccount
+          - text: in the host configuration. Preserve the reusable package during results cleanup.
+      - paragraph [ref=e100]:
+        - strong [ref=e101]: "Approved package:"
+        - text: 40,785,605 bytes. SHA256
+        - code [ref=e102]: 3696BCB81B1C86D9676FDFA6A4D874550CE2C93B1BE9ED79DC20BEB4F438C83E
+        - text: .
+      - paragraph [ref=e103]:
+        - strong [ref=e104]: "Pass check:"
+        - text: the actual host identity reads both private container properties, reads the package and obtains a delegation key. Analyst download links are HTTPS, read only and limited to the exact result blob.
+      - group [ref=e105]:
+        - generic "Existing lab setup script" [ref=e106] [cursor=pointer]
+    - generic [ref=e107]:
+      - generic [ref=e108]: Stage 3 · Defender and Entra administrators
+      - heading "Connect MDE and publish the worker" [level=2] [ref=e109]
+      - paragraph [ref=e110]:
+        - strong [ref=e111]: "What it does:"
+        - text: runs the small library script and retrieves the resulting status and evidence through Live Response.
+      - list [ref=e112]:
+        - listitem [ref=e113]: Confirm MDE onboarding, device connectivity, supported Live Response licensing and approved advanced feature settings.
+        - listitem [ref=e114]:
+          - text: Upload
+          - code [ref=e115]: Invoke-OscarLR.ps1
+          - text: to the MDE Live Response library. Record its SHA256 and put that value in
+          - code [ref=e116]: workerSha256
+          - text: . The vendor ZIP does not go in the library.
+        - listitem [ref=e117]:
+          - text: Grant the host identity the WindowsDefenderATP application roles
+          - code [ref=e118]: Machine.LiveResponse
+          - text: and
+          - code [ref=e119]: Machine.ReadWrite.All
+          - text: ", then verify both assignments."
+        - listitem [ref=e120]:
+          - text: Set the exact MDE
+          - code [ref=e121]: machineId
+          - text: and expected
+          - code [ref=e122]: device
+          - text: . Test a device GET from the host identity before scheduling a job.
+      - generic [ref=e123]:
+        - strong [ref=e124]: "Important scope:"
+        - text: these MDE application roles are tenant device permissions. The worker's restriction to one lab endpoint does not reduce the identity's service permissions. The lab unsigned package and process execution exceptions are not a production or Government trust decision.
+      - paragraph [ref=e125]:
+        - strong [ref=e126]: "Pass check:"
+        - text: actual host device GET returns HTTP 200 for the expected machine; a bounded Live Response status retrieval completes and the status job ID matches.
+        - code [ref=e127]: Machine.Read.All
+        - text: alone is insufficient for the result download link API.
+      - group [ref=e128]:
+        - generic "If MDE returns HTTP 403" [ref=e129] [cursor=pointer]
+    - generic [ref=e130]:
+      - generic [ref=e131]: Stage 4 · Exchange administrator
+      - heading "Restrict notifications to one mailbox" [level=2] [ref=e132]
+      - paragraph [ref=e133]:
+        - strong [ref=e134]: "What it does:"
+        - text: sends collection and results messages with temporary links. The current lab uses the existing
+        - code [ref=e135]: SOC Operations
+        - text: shared mailbox.
+      - list [ref=e136]:
+        - listitem [ref=e137]: Choose an approved existing shared notification mailbox. Verify its Entra object ID.
+        - listitem [ref=e138]: Create an Exchange service principal pointer for the existing VM identity application ID and object ID.
+        - listitem [ref=e139]: Create a recipient management scope matching only that mailbox.
+        - listitem [ref=e140]:
+          - text: Assign
+          - code [ref=e141]: Application Mail.Send
+          - text: and
+          - code [ref=e142]: Application Mail.ReadBasic
+          - text: to the identity with that custom resource scope. Do not also grant unrestricted Entra Graph mail roles.
+        - listitem [ref=e143]:
+          - text: Set
+          - code [ref=e144]: senderId
+          - text: ","
+          - code [ref=e145]: senderUpn
+          - text: ","
+          - code [ref=e146]: recipient
+          - text: and
+          - code [ref=e147]: allowedRecipients
+          - text: in the protected host configuration.
+      - paragraph [ref=e148]:
+        - strong [ref=e149]: "Pass check:"
+        - text: the host reads sender Sent Items with HTTP 200, but an unrelated administrator mailbox returns HTTP 403. After a run, confirm Sent Items and actual analyst receipt separately. A Graph send accepted with HTTP 202 is submission, not proof of delivery.
+      - paragraph [ref=e150]: The earlier pilot sender experienced an outbound rejection. Do not bypass sender restrictions or assume a new mailbox delivers until the live smoke verifies it.
+    - generic [ref=e151]:
+      - generic [ref=e152]: Stage 5 · Host administrator
+      - heading "Install one protected runner" [level=2] [ref=e153]
+      - paragraph [ref=e154]:
+        - strong [ref=e155]: "What it does:"
+        - text: moves large evidence streams outside Logic App action bodies and persists progress so a restart does not blindly repeat collection or mail.
+      - list [ref=e156]:
+        - listitem [ref=e157]:
+          - text: Use a supported Python runtime with the packages in
+          - code [ref=e158]: requirements-orchestrator.txt
+          - text: . The lab reuses installed Azure CLI Python; it does not download additional packages.
+        - listitem [ref=e159]:
+          - text: Create
+          - code [ref=e160]: C:\ProgramData\OscarOrchestrator
+          - text: and protect the root so only SYSTEM and approved local administrators have access.
+        - listitem [ref=e161]:
+          - text: Create
+          - code [ref=e162]: app
+          - text: ","
+          - code [ref=e163]: state
+          - text: ","
+          - code [ref=e164]: queue
+          - text: and
+          - code [ref=e165]: receipts
+          - text: . Put the Python source files in
+          - code [ref=e166]: app
+          - text: ", and the populated configuration at the root."
+        - listitem [ref=e167]: Run the synthetic suite and verify installed file hashes. Preserve state on local persistent disk, not OneDrive or a shared database directory.
+        - listitem [ref=e168]:
+          - text: Register
+          - code [ref=e169]: OscarOrchestrator
+          - text: as SYSTEM every five minutes, with overlapping instances ignored. Start disabled.
+      - code [ref=e171]: "\"C:\\Program Files\\Microsoft SDKs\\Azure\\CLI2\\python.exe\" -IB \"C:\\ProgramData\\OscarOrchestrator\\app\\Invoke-OscarQueue.py\""
+      - paragraph [ref=e172]:
+        - strong [ref=e173]: "Pass check:"
+        - text: protected ACLs, exact installed hashes, synthetic suite success and an empty protected queue. One host owns one journal. Do not share the journal across hosts.
+      - group [ref=e174]:
+        - generic "Configuration fields in plain language" [ref=e175] [cursor=pointer]
+    - generic [ref=e176]:
+      - generic [ref=e177]: Stage 6 · Operator
+      - heading "Run one approved job" [level=2] [ref=e178]
+      - paragraph [ref=e179]:
+        - strong [ref=e180]: "What it does:"
+        - text: resumes existing status, verifies evidence, generates 24 hour links and submits two notifications. The current smoke must reuse the existing job, not collect again.
+      - list [ref=e181]:
+        - listitem [ref=e182]: Confirm identity, Blob, MDE and mailbox preflight checks pass.
+        - listitem [ref=e183]:
+          - text: Set the execution and sender approval gates true. Leave
+          - code [ref=e184]: resumeExisting
+          - text: true for the existing collection.
+        - listitem [ref=e185]:
+          - text: Place a protected queue JSON file named exactly
+          - code [ref=e186]: <jobId>.json
+          - text: with the contents below.
+        - listitem [ref=e187]: Enable and start the scheduled task. Watch the protected journal and per job receipt.
+        - listitem [ref=e188]: After completion, rerun the same job and confirm it does not duplicate notification or collection effects.
+      - code [ref=e190]: "{\"jobId\":\"<existing 32 character job ID>\",\"operation\":\"run\"}"
+      - paragraph [ref=e191]: Replace the placeholder with the actual job ID in both the filename and JSON. Do not use a fresh ID when retrying the same case.
+      - code [ref=e193]: "$root = 'C:\\ProgramData\\OscarOrchestrator' $python = 'C:\\Program Files\\Microsoft SDKs\\Azure\\CLI2\\python.exe' & $python -IB \"$root\\app\\Run-OscarOrchestration.py\" ` --config \"$root\\config.json\" --state-directory \"$root\\state\" ` --job \"<existing job ID>\" status"
+      - paragraph [ref=e194]:
+        - strong [ref=e195]: "Pass check:"
+        - text: completed manifest, both parts with exact sizes and SHA256 values, full Blob readback, usable signed links, mail submission records, analyst receipt and no duplicate side effects on resume.
+      - paragraph [ref=e196]:
+        - strong [ref=e197]: "Not yet integrated:"
+        - text: a Sentinel incident adapter does not automatically create queue requests. An operator or separately built and approved incident integration must supply the stable job ID.
+      - group [ref=e198]:
+        - generic "Recovery rules" [ref=e199] [cursor=pointer]
+    - generic [ref=e200]:
+      - generic [ref=e201]: Stage 7 · Analyst and evidence custodian
+      - heading "Keep evidence until it is safe to remove" [level=2] [ref=e202]
+      - paragraph [ref=e203]:
+        - strong [ref=e204]: "What it does:"
+        - text: permits removal of temporary Blob results only after three days, an analyst supplied hash receipt and no evidence hold. Link expiry is not deletion.
+      - list [ref=e205]:
+        - listitem [ref=e206]: Download every original part and calculate its SHA256 independently.
+        - listitem [ref=e207]: Preserve the original filenames and both parts together. Record all hashes.
+        - listitem [ref=e208]: Obtain the vendor opening procedure and password through an approved channel. The archives contain encrypted entries; hash success does not prove decrypted contents.
+        - listitem [ref=e209]: Record an analyst confirmation only when there is no evidence hold. Do not confirm on someone else's behalf.
+        - listitem [ref=e210]: After the age gate, an explicitly authorized cleanup command may remove only the verified result blobs. No cleanup is part of the current smoke.
+      - paragraph [ref=e211]: The lifecycle proposal stays disabled. It must not bypass the journal holds. Package storage, endpoint originals and local evidence archives are not targets of Blob cleanup.
+      - paragraph [ref=e212]:
+        - strong [ref=e213]: "Pass check:"
+        - text: synthetic tests reject premature age, mismatched hashes, changed Blob ETags and preservation policies. Actual deletion is deliberately not smoke tested on customer evidence.
+    - generic [ref=e214]:
+      - heading "Smoke evidence, not assumptions" [level=2] [ref=e215]
+      - table [ref=e217]:
+        - rowgroup [ref=e218]:
+          - row [ref=e219]:
+            - columnheader "Check" [ref=e220]
+            - columnheader "Evidence" [ref=e221]
+            - columnheader "Status" [ref=e222]
+        - rowgroup [ref=e223]:
+          - row [ref=e224]:
+            - cell "Runner logic" [ref=e225]
+            - cell "29 synthetic tests passed on the actual AVD host, including the MDE audience regression." [ref=e226]
+            - cell "Passed" [ref=e227]
+          - row [ref=e228]:
+            - cell "Protected installation" [ref=e229]
+            - cell "Installed file hashes and SYSTEM plus administrators ACLs independently checked." [ref=e230]
+            - cell "Passed" [ref=e231]
+          - row [ref=e232]:
+            - cell "Private Blob and SAS identity" [ref=e233]
+            - cell "Both container checks and user delegation key request passed from the VM." [ref=e234]
+            - cell "Passed" [ref=e235]
+          - row [ref=e236]:
+            - cell "Mailbox isolation" [ref=e237]
+            - cell "Sender Sent Items 200. Unrelated administrator Sent Items 403." [ref=e238]
+            - cell "Passed" [ref=e239]
+          - row [ref=e240]:
+            - cell "MDE application grants" [ref=e241]
+            - cell "Both approved role assignments independently read back." [ref=e242]
+            - cell "Passed" [ref=e243]
+          - row [ref=e244]:
+            - cell "Actual host MDE request" [ref=e245]
+            - cell "200 from the exact VM identity after canonical audience correction. Independently verified at 22:32 UTC." [ref=e246]
+            - cell "Passed" [ref=e247]
+          - row [ref=e248]:
+            - cell "Earlier collection and delivery" [ref=e249]
+            - cell "Real no RAM job completed; both archive hashes verified; user confirmed earlier download links worked." [ref=e250]
+            - cell "Earlier pilot passed" [ref=e251]
+          - row [ref=e252]:
+            - cell "New durable runner live path" [ref=e253]
+            - cell "Scheduled task running with existing job resume at 22:33 UTC." [ref=e254]
+            - cell "Running" [ref=e255]
+          - row [ref=e256]:
+            - cell "Archive contents" [ref=e257]
+            - cell "Metadata listable. 4,407 encrypted entries require vendor opening procedure." [ref=e258]
+            - cell "Pending vendor" [ref=e259]
+          - row [ref=e260]:
+            - cell "Government acceptance" [ref=e261]
+            - cell "Deferred. Commercial endpoints, worker trust and permissions must be reviewed for the target Government tenant." [ref=e262]
+            - cell "Not tested" [ref=e263]
+    - generic [ref=e264]:
+      - heading "Which file does what?" [level=2] [ref=e265]
+      - table [ref=e267]:
+        - rowgroup [ref=e268]:
+          - row [ref=e269]:
+            - columnheader "File" [ref=e270]
+            - columnheader "Purpose" [ref=e271]
+        - rowgroup [ref=e272]:
+          - row [ref=e273]:
+            - cell [ref=e274]:
+              - code [ref=e275]: Oscar-Handoff.html
+            - cell "This simple deployment and operating guide. Open locally in a browser." [ref=e276]
+          - row [ref=e277]:
+            - cell [ref=e278]:
+              - code [ref=e279]: Invoke-OscarLR.ps1
+            - cell "Small MDE library worker. Obtains and verifies the intact package and runs bounded collection." [ref=e280]
+          - row [ref=e281]:
+            - cell [ref=e282]:
+              - code [ref=e283]: Invoke-OscarQueue.py
+            - cell "Scheduled entry point for protected run requests." [ref=e284]
+          - row [ref=e285]:
+            - cell [ref=e286]:
+              - code [ref=e287]: Run-OscarOrchestration.py
+            - cell "Operator commands for run, status, hold, confirmation, reconciliation and cleanup." [ref=e288]
+          - row [ref=e289]:
+            - cell [ref=e290]:
+              - code [ref=e291]: oscar_orchestrator.py
+            - cell "Durable stages, validation, journal, messages and cleanup gates." [ref=e292]
+          - row [ref=e293]:
+            - cell [ref=e294]:
+              - code [ref=e295]: oscar_azure.py
+            - cell "Managed identity, MDE, Blob and Graph operations." [ref=e296]
+          - row [ref=e297]:
+            - cell [ref=e298]:
+              - code [ref=e299]: orchestrator.config.example.json
+            - cell "Safe placeholder configuration. Never run unchanged." [ref=e300]
+          - row [ref=e301]:
+            - cell [ref=e302]:
+              - code [ref=e303]: requirements-orchestrator.txt
+            - cell "Required Python package ranges." [ref=e304]
+          - row [ref=e305]:
+            - cell [ref=e306]:
+              - code [ref=e307]: Set-OscarScopedAccess.ps1
+            - cell "Reviewed existing lab storage and mailbox setup. No MDE grants or runner activation." [ref=e308]
+          - row [ref=e309]:
+            - cell [ref=e310]:
+              - code [ref=e311]: Test-Orchestrator.py
+              - text: ","
+              - code [ref=e312]: Test-AzureAdapter.py
+            - cell "Synthetic and mocked boundary checks. Not a substitute for live acceptance." [ref=e313]
+          - row [ref=e314]:
+            - cell [ref=e315]:
+              - code [ref=e316]: README.md
+              - text: ","
+              - code [ref=e317]: README.html
+            - cell "Detailed implementation and historical pilot notes." [ref=e318]
+      - paragraph [ref=e319]:
+        - strong [ref=e320]: "Excluded from the handoff ZIP:"
+        - text: vendor binaries, forensic archives, populated private configuration, credentials, SAS links, customer screenshots and local test output directories. Obtain the vendor package separately through the approved customer process.
+      - paragraph [ref=e321]:
+        - strong [ref=e322]: "Government deployment:"
+        - text: do not point this commercial adapter at a Government tenant unchanged. Its MDE URLs, Graph URLs, IMDS audiences, Blob suffix checks and trust assumptions must be adapted and accepted in that environment. The 5 MB design constraint motivated this approach; it is not proof of Government compatibility.
+      - heading "Official references" [level=3] [ref=e323]
+      - paragraph [ref=e324]:
+        - link "Live Response and library limits" [ref=e325] [cursor=pointer]:
+          - /url: https://learn.microsoft.com/en-us/defender-endpoint/live-response
+        - link "Run Live Response API" [ref=e326] [cursor=pointer]:
+          - /url: https://learn.microsoft.com/en-us/defender-endpoint/api/run-live-response
+        - link "Retrieve Live Response results" [ref=e327] [cursor=pointer]:
+          - /url: https://learn.microsoft.com/en-us/defender-endpoint/api/get-live-response-result
+        - link "Exchange application RBAC" [ref=e328] [cursor=pointer]:
+          - /url: https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac
+  - contentinfo [ref=e329]:
+    - paragraph [ref=e330]: Oscar commercial pilot handoff. Preserve evidence. Keep one stable job ID. Never equate mail submission with delivery or encrypted archive hashes with verified contents.

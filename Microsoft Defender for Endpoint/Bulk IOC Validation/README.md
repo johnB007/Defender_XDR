@@ -13,6 +13,11 @@ Use these on older or OSINT IOCs that have been sitting in the tenant. Do not us
 
 Each subfolder has its own README with the exact usage, CSV format, and output columns.
 
+For an approved DoD workflow without direct VirusTotal queries, the
+[Hash documentation](./Hash/README.md#dod-mde-api-alternative) also includes
+`Validate-HashIOCs-MDE.ps1`. It uses the government MDE API and saves a CSV report.
+That alternative requires Az.Accounts, not ImportExcel or Excel.
+
 ## Install ImportExcel once before you run anything
 
 > **PowerShell 7 is required. Windows PowerShell 5.1 does not work and is not supported.**

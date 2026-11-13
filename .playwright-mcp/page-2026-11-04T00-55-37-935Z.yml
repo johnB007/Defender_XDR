@@ -1,0 +1,24 @@
+- table [ref=f5e2]:
+  - rowgroup [ref=f5e3]:
+    - row [ref=f5e4]:
+      - cell [ref=f5e5]:
+        - heading "Oscar results ready" [level=1] [ref=f5e6]
+    - row [ref=f5e7]:
+      - cell "SYNTHETIC-ENDPOINT | 2 archive parts. 2.17 GiB total. Run aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" [ref=f5e8]: SYNTHETIC-ENDPOINT | 2 archive parts. 2.17 GiB total.Run aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    - row [ref=f5e9]:
+      - cell "Part 001" [ref=f5e10]
+      - cell "1,900.0 MiB" [ref=f5e11]
+      - cell [ref=f5e12]:
+        - link "Download" [ref=f5e13] [cursor=pointer]:
+          - /url: https://synthetic.invalid/download
+    - row [ref=f5e14]:
+      - cell "Part 002" [ref=f5e15]
+      - cell "327.0 MiB" [ref=f5e16]
+      - cell [ref=f5e17]:
+        - link "Download" [ref=f5e18] [cursor=pointer]:
+          - /url: https://synthetic.invalid/download
+    - row [ref=f5e19]:
+      - cell [ref=f5e20]:
+        - paragraph [ref=f5e21]: Links expire 2026-11-05 00:00 UTC. Do not forward outside the approved team.
+        - paragraph [ref=f5e22]: "Names and SHA256 checks are in attached manifest.json. Cleanup: after three days, analyst confirmation and no hold only."
+        - paragraph [ref=f5e23]: 1. Save all parts and attached manifest.json in one case folder.2. Run Open-OscarResults.ps1 from the analyst kit; select that folder.3. After Passed, read Opened\Extracted. Never run evidence files.4. Keep originals and receipt. Report failures before confirming.

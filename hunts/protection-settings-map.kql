@@ -1,0 +1,17 @@
+// 3. ConfigurationId to setting name mapping. Lab validation passed: 29 rows.
+// KB entries describe settings; they do not prove application to a device.
+DeviceTvmSecureConfigurationAssessmentKB
+| where ConfigurationSubcategory == "Attack Surface Reduction" or ConfigurationName in~ (
+    "Turn on Microsoft Defender Antivirus",
+    "Turn on real-time protection",
+    "Turn on Microsoft Defender Antivirus real-time protection for Linux",
+    "Enable Microsoft Defender Antivirus real-time behavior monitoring",
+    "Turn on PUA protection in block mode",
+    "Turn on Microsoft Defender Antivirus PUA protection in block mode for Linux",
+    "Turn on Tamper Protection",
+    "Enable cloud-delivered protection",
+    "Enable Microsoft Defender Antivirus cloud-delivered protection for Linux",
+    "Enable 'Network Protection'",
+    "Set controlled folder access to enabled or audit mode")
+| project ConfigurationId, ConfigurationName, ConfigurationCategory, ConfigurationSubcategory
+| order by ConfigurationId asc

@@ -1,0 +1,10 @@
+{
+  "functionBaseUrl": {
+    "type": "String",
+    "value": "@appsetting('OSCAR_FUNCTION_BASE_URL')"
+  },
+  "functionAudience": {
+    "type": "String",
+    "value": "@appsetting('OSCAR_FUNCTION_AUDIENCE')"
+  }
+}

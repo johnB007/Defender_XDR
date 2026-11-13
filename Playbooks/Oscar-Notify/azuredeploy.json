@@ -1,0 +1,142 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "WorkflowName": {"type": "string", "defaultValue": "Oscar-Notify"},
+    "Location": {"type": "string", "defaultValue": "eastus"},
+    "OperatorObjectId": {"type": "string"},
+    "MailConnectionId": {"type": "string"},
+    "Recipient": {"type": "string"},
+    "DeviceName": {"type": "string"},
+    "WorkflowState": {"type": "string", "defaultValue": "Disabled", "allowedValues": ["Disabled", "Enabled"]}
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('WorkflowName')]",
+      "location": "[parameters('Location')]",
+      "tags": {"purpose": "Oscar operator notification", "hosting": "Consumption"},
+      "properties": {
+        "state": "[parameters('WorkflowState')]",
+        "accessControl": {
+          "triggers": {
+            "sasAuthenticationPolicy": {"state": "Disabled"},
+            "openAuthenticationPolicies": {
+              "policies": {
+                "ApprovedOperator": {
+                  "type": "AAD",
+                  "claims": [
+                    {"name": "iss", "value": "[concat('https://sts.windows.net/', subscription().tenantId, '/')]"},
+                    {"name": "aud", "value": "https://management.core.windows.net/"},
+                    {"name": "oid", "value": "[parameters('OperatorObjectId')]"},
+                    {"name": "tid", "value": "[subscription().tenantId]"}
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "parameters": {
+          "Recipient": {"value": "[parameters('Recipient')]"},
+          "DeviceName": {"value": "[parameters('DeviceName')]"},
+          "$connections": {
+            "value": {
+              "office365": {
+                "id": "[subscriptionResourceId('Microsoft.Web/locations/managedApis', parameters('Location'), 'office365')]",
+                "connectionId": "[parameters('MailConnectionId')]",
+                "connectionName": "[last(split(parameters('MailConnectionId'), '/'))]"
+              }
+            }
+          }
+        },
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "Recipient": {"type": "String"},
+            "DeviceName": {"type": "String"},
+            "$connections": {"type": "Object"}
+          },
+          "triggers": {
+            "manual": {
+              "type": "Request",
+              "kind": "Http",
+              "inputs": {"schema": {"type": "object"}},
+              "runtimeConfiguration": {
+                "secureData": {"properties": ["inputs", "outputs"]}
+              }
+            }
+          },
+          "actions": {
+            "Parse_request": {
+              "type": "ParseJson",
+              "inputs": {
+                "content": "@triggerBody()",
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["jobId", "device", "originalPartCount", "totalOriginalBytes", "chunkCount"],
+                  "properties": {
+                    "jobId": {"type": "string", "minLength": 32, "maxLength": 32, "pattern": "^[a-f0-9]{32}$"},
+                    "device": {"type": "string", "minLength": 1, "maxLength": 128},
+                    "originalPartCount": {"type": "integer", "minimum": 1, "maximum": 32},
+                    "totalOriginalBytes": {"type": "integer", "minimum": 1, "maximum": 68719476736},
+                    "chunkCount": {"type": "integer", "minimum": 1, "maximum": 512}
+                  }
+                }
+              },
+              "runAfter": {},
+              "runtimeConfiguration": {"secureData": {"properties": ["inputs"]}}
+            },
+            "Require_job_identity": {
+              "type": "If",
+              "expression": "@and(equals(body('Parse_request')['device'], parameters('DeviceName')), equals(length(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(body('Parse_request')['jobId'],'0',''),'1',''),'2',''),'3',''),'4',''),'5',''),'6',''),'7',''),'8',''),'9',''),'a',''),'b',''),'c',''),'d',''),'e',''),'f','')),0))",
+              "actions": {},
+              "else": {"actions": {
+                "Reject_job": {
+                  "type": "Terminate",
+                  "inputs": {"runStatus": "Failed", "runError": {"code": "InvalidJobIdentity", "message": "The pinned device and a canonical job ID are required."}},
+                  "runAfter": {}
+                }
+              }},
+              "runAfter": {"Parse_request": ["Succeeded"]}
+            },
+            "Send_email": {
+              "type": "ApiConnection",
+              "inputs": {
+                "host": {"connection": {"name": "@parameters('$connections')['office365']['connectionId']"}},
+                "method": "post",
+                "path": "/v2/Mail",
+                "body": {
+                  "To": "@parameters('Recipient')",
+                  "Subject": "@concat('Oscar results ready: ', body('Parse_request')['jobId'])",
+                  "Body": "@concat('<h2>Oscar commercial lab results</h2><p>Job: <code>', body('Parse_request')['jobId'], '</code></p><p>The authenticated workstation driver reports completed collection, temporary task absence, private chunk copies and independent original byte verification.</p><p>Original parts: ', string(body('Parse_request')['originalPartCount']), '. Original bytes: ', string(body('Parse_request')['totalOriginalBytes']), '. Transport chunks: ', string(body('Parse_request')['chunkCount']), '.</p><p>Use the incident comment and protected driver receipt for the exact private object locations and original names and hashes. Use your existing authorized Azure identity to retrieve evidence. No forensic attachments or SAS links are included.</p><p>This notification does not independently verify the driver report or prove delivery to every group member.</p>')",
+                  "Importance": "Normal"
+                },
+                "retryPolicy": {"type": "none"}
+              },
+              "runAfter": {"Require_job_identity": ["Succeeded"]},
+              "runtimeConfiguration": {"secureData": {"properties": ["inputs", "outputs"]}}
+            },
+            "Return_acceptance": {
+              "type": "Response",
+              "kind": "Http",
+              "inputs": {
+                "statusCode": 200,
+                "body": {
+                  "jobId": "@body('Parse_request')['jobId']",
+                  "state": "ConnectorAccepted",
+                  "emailDeliveryVerified": false
+                }
+              },
+              "runAfter": {"Send_email": ["Succeeded"]},
+              "runtimeConfiguration": {"secureData": {"properties": ["inputs"]}}
+            }
+          },
+          "outputs": {}
+        }
+      }
+    }
+  ]
+}

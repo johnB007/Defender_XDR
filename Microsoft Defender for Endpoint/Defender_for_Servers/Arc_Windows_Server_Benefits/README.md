@@ -4,7 +4,7 @@ Checks **Activate Azure benefits** for eligible Arc connected Windows Server 201
 
 ## Run
 
-Download `azuredeploy.json` and open its folder in Azure PowerShell. Use subscription Owner or equivalent permissions. The deployment automatically creates or reuses its own policy identity.
+Use **PowerShell in Azure Cloud Shell** in the target Azure portal. Cloud Shell is already signed in. Do not run `Connect-AzAccount`. Use subscription Owner or equivalent permissions. The deployment automatically creates or reuses its own policy identity.
 
 For Cloud Shell, select **PowerShell**, not Bash, and upload `azuredeploy.json`. Confirm the uploaded file:
 
@@ -13,23 +13,33 @@ Set-Location $HOME
 Get-Item .\azuredeploy.json
 ```
 
-Run the deployment script below from that folder. `-TemplateFile ".\azuredeploy.json"` means the JSON file in your current folder. This is Azure PowerShell, not Azure CLI.
+Run the script below from that folder. This is Azure PowerShell, not Azure CLI.
 
-Fill in the subscription and resource group. Change the cloud and region for Government Virginia:
+Replace the subscription and resource group placeholders. Set the region to `usgovvirginia` for Government Virginia or your commercial deployment region, such as `eastus`.
 
 ```powershell
 $ErrorActionPreference = "Stop"
 $subscriptionId = "<subscription-id>"
 $resourceGroup = "<resource-group>"
-$cloud = "AzureCloud" # Government: AzureUSGovernment
-$region = "eastus" # Government Virginia: usgovvirginia
+$region = "<deployment-region>"
 
-Connect-AzAccount -Environment $cloud -Scope Process
 Set-AzContext -SubscriptionId $subscriptionId -Scope Process
-New-AzSubscriptionDeployment -Name "arc-win-benefits" `
-  -Location $region -TemplateFile ".\azuredeploy.json" `
-  -resourceGroupName $resourceGroup -confirmLicenseEntitlement $true
+New-AzSubscriptionDeployment -Name "arc-win-benefits" -Location $region -TemplateFile ".\azuredeploy.json" -resourceGroupName $resourceGroup -confirmLicenseEntitlement $true
 ```
+
+Keep the final command on one line. If you see `>>` instead of `PS`, press **Ctrl+C** and paste the complete command again.
+
+**Run once and wait.** Deployment can stay quiet for several minutes while remediation evaluates. Keep Cloud Shell open. No output does not mean it stopped.
+
+Before any retry, check status in the same subscription:
+
+```powershell
+Get-AzSubscriptionDeployment -Name "arc-win-benefits" | Select-Object DeploymentName, ProvisioningState, Timestamp
+```
+
+`Running`, `Accepted` or `DeploymentActive`: an operation is still active. Wait; do not cancel, rename or start another deployment. `Succeeded`: deployment completed. `Failed` or `Canceled`: inspect the deployment error before retrying.
+
+If Cloud Shell warns that storage is unavailable, uploaded files will not survive a session restart. Upload the JSON again after restarting.
 
 ## Verify
 

@@ -1,0 +1,357 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#",
+  "contentVersion": "1.3.0.0",
+  "parameters": {
+    "resourceGroupName": {
+      "type": "string",
+      "minLength": 1,
+      "metadata": {
+        "description": "Existing resource group containing the Arc servers. Only this resource group is assigned."
+      }
+    },
+    "existingEsuLicenseId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Optional existing activated Windows Server 2016 Arc ESU license in the target resource group. Leave empty to activate management benefits without assigning ESUs. Existing ESU links are preserved."
+      }
+    },
+    "confirmLicenseEntitlement": {
+      "type": "bool",
+      "allowedValues": [true],
+      "metadata": {
+        "description": "Confirm Software Assurance or eligible subscriptions for present and future targeted servers. If supplying an ESU license ID, also confirm sufficient purchased ESU cores and the applicable physical or virtual licensing basis."
+      }
+    }
+  },
+  "variables": {
+    "scopeId": "[format('{0}/resourceGroups/{1}', subscription().id, parameters('resourceGroupName'))]",
+    "definitionPrefix": "[concat('arc-win-', uniqueString(subscription().id, parameters('resourceGroupName')))]",
+    "assignmentName": "arc-win-benefits",
+    "assignmentId": "[extensionResourceId(variables('scopeId'), 'Microsoft.Authorization/policyAssignments', variables('assignmentName'))]",
+    "roleId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'cd570a14-e51a-42ad-bac8-bafd67325302')]",
+    "serverCondition": {
+      "allOf": [
+        {"field": "type", "equals": "Microsoft.HybridCompute/machines"},
+        {"field": "Microsoft.HybridCompute/machines/osType", "equals": "windows"},
+        {"field": "Microsoft.HybridCompute/machines/osSku", "like": "Windows Server*"},
+        {
+          "anyOf": [
+            {"field": "Microsoft.HybridCompute/machines/osSku", "contains": "Standard"},
+            {"field": "Microsoft.HybridCompute/machines/osSku", "contains": "Datacenter"}
+          ]
+        },
+        {
+          "value": "[[if(and(equals(toLower(field('Microsoft.HybridCompute/machines/osType')), 'windows'), not(empty(field('Microsoft.HybridCompute/machines/osVersion')))), int(first(split(field('Microsoft.HybridCompute/machines/osVersion'), '.'))), 0)]",
+          "greaterOrEquals": 10
+        }
+      ]
+    },
+    "esuEligibleCondition": {
+      "allOf": [
+        "[variables('serverCondition')]",
+        {"field": "Microsoft.HybridCompute/machines/osSku", "contains": "2016"},
+        {"value": "[[empty(parameters('esuLicenseId'))]", "equals": false},
+        {"value": "[[parameters('esuLicenseState')]", "equals": "Activated"},
+        {"value": "[[parameters('esuLicenseTarget')]", "equals": "Windows Server 2016"},
+        {"value": "[[parameters('esuLicenseType')]", "equals": "ESU"},
+        {"value": "[[empty(parameters('esuLicenseScope'))]", "equals": false},
+        {"field": "Microsoft.HybridCompute/machines/licenseProfile.licenseStatus", "equals": "Licensed"},
+        {"field": "Microsoft.HybridCompute/machines/status", "equals": "Connected"},
+        {"field": "location", "equals": "[[parameters('esuLicenseLocation')]"},
+        {
+          "value": "[[if(empty(field('Microsoft.HybridCompute/machines/agentVersion')), 0, add(mul(int(first(split(field('Microsoft.HybridCompute/machines/agentVersion'), '.'))), 1000), int(first(skip(split(concat(field('Microsoft.HybridCompute/machines/agentVersion'), '.0'), '.'), 1)))))]",
+          "greaterOrEquals": 1062
+        },
+        {
+          "anyOf": [
+            {
+              "allOf": [
+                {"value": "[[parameters('esuLicenseCoreType')]", "equals": "vCore"},
+                {"value": "[[parameters('esuLicenseEdition')]", "equals": "Standard"}
+              ]
+            },
+            {"field": "Microsoft.HybridCompute/machines/osSku", "contains": "[[parameters('esuLicenseEdition')]"}
+          ]
+        }
+      ]
+    },
+    "readyCondition": {
+      "allOf": [
+        {"field": "Microsoft.HybridCompute/machines/licenseProfile.licenseStatus", "equals": "Licensed"},
+        {"field": "Microsoft.HybridCompute/machines/status", "equals": "Connected"},
+        {
+          "field": "location",
+          "notIn": ["usgovarizona", "chinanorth2", "chinanorth3", "chinaeast2"]
+        },
+        {
+          "value": "[[if(empty(field('Microsoft.HybridCompute/machines/agentVersion')), 0, add(mul(int(first(split(field('Microsoft.HybridCompute/machines/agentVersion'), '.'))), 1000), int(first(skip(split(concat(field('Microsoft.HybridCompute/machines/agentVersion'), '.0'), '.'), 1)))))]",
+          "greaterOrEquals": 1047
+        }
+      ]
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Authorization/policyDefinitions",
+      "apiVersion": "2023-04-01",
+      "name": "[concat(variables('definitionPrefix'), '-activate')]",
+      "properties": {
+        "policyType": "Custom",
+        "mode": "Indexed",
+        "displayName": "Activate Arc Windows Server management benefits",
+        "description": "Checks the Azure benefits attestation for eligible Windows Server 2016 and newer machines. Optionally links Server 2016 machines to a supplied existing Arc ESU license. Preserves existing links and creates no license.",
+        "metadata": {"category": "Azure Arc", "version": "1.3.0"},
+        "parameters": {
+          "esuLicenseId": {"type": "String", "defaultValue": "[parameters('existingEsuLicenseId')]"},
+          "esuLicenseScope": {"type": "String", "allowedValues": ["", "[toLower(variables('scopeId'))]"], "defaultValue": "[if(empty(parameters('existingEsuLicenseId')), '', toLower(join(take(split(parameters('existingEsuLicenseId'), '/'), 5), '/')))]"},
+          "esuLicenseLocation": {"type": "String", "defaultValue": "[if(empty(parameters('existingEsuLicenseId')), '', reference(parameters('existingEsuLicenseId'), '2025-01-13', 'Full').location)]"},
+          "esuLicenseEdition": {"type": "String", "allowedValues": ["", "Standard", "Datacenter"], "defaultValue": "[if(empty(parameters('existingEsuLicenseId')), '', reference(parameters('existingEsuLicenseId'), '2025-01-13').licenseDetails.edition)]"},
+          "esuLicenseCoreType": {"type": "String", "allowedValues": ["", "pCore", "vCore"], "defaultValue": "[if(empty(parameters('existingEsuLicenseId')), '', reference(parameters('existingEsuLicenseId'), '2025-01-13').licenseDetails.type)]"},
+          "esuLicenseState": {"type": "String", "allowedValues": ["", "Activated"], "defaultValue": "[if(empty(parameters('existingEsuLicenseId')), '', reference(parameters('existingEsuLicenseId'), '2025-01-13').licenseDetails.state)]"},
+          "esuLicenseTarget": {"type": "String", "allowedValues": ["", "Windows Server 2016"], "defaultValue": "[if(empty(parameters('existingEsuLicenseId')), '', reference(parameters('existingEsuLicenseId'), '2025-01-13').licenseDetails.target)]"},
+          "esuLicenseType": {"type": "String", "allowedValues": ["", "ESU"], "defaultValue": "[if(empty(parameters('existingEsuLicenseId')), '', reference(parameters('existingEsuLicenseId'), '2025-01-13').licenseType)]"}
+        },
+        "policyRule": {
+          "if": {"field": "type", "equals": "Microsoft.HybridCompute/machines"},
+          "then": {
+            "effect": "DeployIfNotExists",
+            "details": {
+              "type": "Microsoft.HybridCompute/machines",
+              "name": "[[field('name')]",
+              "evaluationDelay": "PT10M",
+              "roleDefinitionIds": ["[variables('roleId')]"],
+              "existenceCondition": {
+                "allOf": [
+                  {
+                    "anyOf": [
+                      {"not": "[variables('serverCondition')]"},
+                      {"not": "[variables('readyCondition')]"},
+                      {
+                        "field": "Microsoft.HybridCompute/machines/licenseProfile.softwareAssurance.softwareAssuranceCustomer",
+                        "equals": true
+                      }
+                    ]
+                  },
+                  {
+                    "anyOf": [
+                      {"not": "[variables('esuEligibleCondition')]"},
+                      {
+                        "value": "[[empty(field('Microsoft.HybridCompute/machines/licenseProfile.esuProfile.assignedLicense.id'))]",
+                        "equals": false
+                      }
+                    ]
+                  }
+                ]
+              },
+              "deployment": {
+                "properties": {
+                  "mode": "Incremental",
+                  "template": {
+                    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                    "contentVersion": "1.0.0.0",
+                    "parameters": {
+                      "machineName": {"type": "string"},
+                      "location": {"type": "string"},
+                      "existingEsuLicenseId": {"type": "string"},
+                      "attestBenefits": {"type": "bool"}
+                    },
+                    "resources": [
+                      {
+                        "type": "Microsoft.HybridCompute/machines/licenseProfiles",
+                        "apiVersion": "2025-01-13",
+                        "name": "[[concat(parameters('machineName'), '/default')]",
+                        "location": "[[parameters('location')]",
+                        "properties": "[[union(if(parameters('attestBenefits'), createObject('softwareAssurance', createObject('softwareAssuranceCustomer', bool('true'))), createObject()), if(empty(parameters('existingEsuLicenseId')), createObject(), createObject('esuProfile', createObject('assignedLicense', parameters('existingEsuLicenseId')))))]"
+                      }
+                    ]
+                  },
+                  "parameters": {
+                    "machineName": {"value": "[[field('name')]"},
+                    "location": {"value": "[[field('location')]"},
+                    "attestBenefits": {
+                      "value": "[[or(equals(field('Microsoft.HybridCompute/machines/licenseProfile.softwareAssurance.softwareAssuranceCustomer'), bool('true')), and(equals(field('Microsoft.HybridCompute/machines/licenseProfile.licenseStatus'), 'Licensed'), equals(field('Microsoft.HybridCompute/machines/status'), 'Connected'), not(contains(createArray('usgovarizona', 'chinanorth2', 'chinanorth3', 'chinaeast2'), toLower(field('location')))), greaterOrEquals(if(empty(field('Microsoft.HybridCompute/machines/agentVersion')), 0, add(mul(int(first(split(field('Microsoft.HybridCompute/machines/agentVersion'), '.'))), 1000), int(first(skip(split(concat(field('Microsoft.HybridCompute/machines/agentVersion'), '.0'), '.'), 1))))), 1047)))]"
+                    },
+                    "existingEsuLicenseId": {
+                      "value": "[[if(not(empty(field('Microsoft.HybridCompute/machines/licenseProfile.esuProfile.assignedLicense.id'))), field('Microsoft.HybridCompute/machines/licenseProfile.esuProfile.assignedLicense.id'), if(and(not(empty(parameters('esuLicenseId'))), contains(field('Microsoft.HybridCompute/machines/osSku'), '2016'), equals(field('Microsoft.HybridCompute/machines/licenseProfile.licenseStatus'), 'Licensed'), equals(field('Microsoft.HybridCompute/machines/status'), 'Connected'), equals(toLower(field('location')), toLower(parameters('esuLicenseLocation'))), greaterOrEquals(if(empty(field('Microsoft.HybridCompute/machines/agentVersion')), 0, add(mul(int(first(split(field('Microsoft.HybridCompute/machines/agentVersion'), '.'))), 1000), int(first(skip(split(concat(field('Microsoft.HybridCompute/machines/agentVersion'), '.0'), '.'), 1))))), 1062), or(and(equals(parameters('esuLicenseCoreType'), 'vCore'), equals(parameters('esuLicenseEdition'), 'Standard')), contains(field('Microsoft.HybridCompute/machines/osSku'), parameters('esuLicenseEdition')))), parameters('esuLicenseId'), ''))]"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/policyDefinitions",
+      "apiVersion": "2023-04-01",
+      "name": "[concat(variables('definitionPrefix'), '-readiness')]",
+      "properties": {
+        "policyType": "Custom",
+        "mode": "Indexed",
+        "displayName": "Audit Arc Windows Server benefits prerequisites",
+        "description": "Flags unlicensed or disconnected servers, agents below 1.47, and regions excluded by this policy. US Gov Virginia is allowed based on customer verification. Does not establish legal license entitlement.",
+        "metadata": {"category": "Azure Arc", "version": "1.1.0"},
+        "policyRule": {
+          "if": {
+            "allOf": [
+              "[variables('serverCondition')]",
+              {"not": "[variables('readyCondition')]"}
+            ]
+          },
+          "then": {"effect": "Audit"}
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/policyDefinitions",
+      "apiVersion": "2023-04-01",
+      "name": "[concat(variables('definitionPrefix'), '-esu')]",
+      "properties": {
+        "policyType": "Custom",
+        "mode": "Indexed",
+        "displayName": "Audit Arc Windows Server 2016 ESU readiness",
+        "description": "Readiness check for Server 2016: agent 1.62, assigned activated Arc ESU license, and active key state. Does not buy or assign ESUs or prove patch installation. Flags readiness gaps even before January 13, 2027.",
+        "metadata": {"category": "Azure Arc", "version": "1.0.0"},
+        "policyRule": {
+          "if": {
+            "allOf": [
+              "[variables('serverCondition')]",
+              {"field": "Microsoft.HybridCompute/machines/osSku", "contains": "2016"},
+              {
+                "not": {
+                  "allOf": [
+                    {
+                      "value": "[[if(empty(field('Microsoft.HybridCompute/machines/agentVersion')), 0, add(mul(int(first(split(field('Microsoft.HybridCompute/machines/agentVersion'), '.'))), 1000), int(first(skip(split(concat(field('Microsoft.HybridCompute/machines/agentVersion'), '.0'), '.'), 1)))))]",
+                      "greaterOrEquals": 1062
+                    },
+                    {"field": "Microsoft.HybridCompute/machines/licenseProfile.esuProfile.licenseAssignmentState", "equals": "Assigned"},
+                    {"field": "Microsoft.HybridCompute/machines/licenseProfile.esuProfile.assignedLicense.licenseDetails.state", "equals": "Activated"},
+                    {"field": "Microsoft.HybridCompute/machines/licenseProfile.esuProfile.esuKeyState", "equals": "Active"}
+                  ]
+                }
+              }
+            ]
+          },
+          "then": {"effect": "Audit"}
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/policySetDefinitions",
+      "apiVersion": "2023-04-01",
+      "name": "[variables('definitionPrefix')]",
+      "dependsOn": [
+        "[subscriptionResourceId('Microsoft.Authorization/policyDefinitions', concat(variables('definitionPrefix'), '-activate'))]",
+        "[subscriptionResourceId('Microsoft.Authorization/policyDefinitions', concat(variables('definitionPrefix'), '-readiness'))]",
+        "[subscriptionResourceId('Microsoft.Authorization/policyDefinitions', concat(variables('definitionPrefix'), '-esu'))]"
+      ],
+      "properties": {
+        "policyType": "Custom",
+        "displayName": "Arc Windows Server benefits and ESU checks",
+        "description": "Automatic Azure benefits checkbox for eligible Windows Server 2016 and newer, with optional purchased Server 2016 ESU linking and separate readiness audits.",
+        "metadata": {"category": "Azure Arc", "version": "1.3.0"},
+        "policyDefinitions": [
+          {
+            "policyDefinitionReferenceId": "benefits",
+            "policyDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/policyDefinitions', concat(variables('definitionPrefix'), '-activate'))]"
+          },
+          {
+            "policyDefinitionReferenceId": "readiness",
+            "policyDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/policyDefinitions', concat(variables('definitionPrefix'), '-readiness'))]"
+          },
+          {
+            "policyDefinitionReferenceId": "esu",
+            "policyDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/policyDefinitions', concat(variables('definitionPrefix'), '-esu'))]"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2022-09-01",
+      "name": "arc-win-benefits-assignment",
+      "resourceGroup": "[parameters('resourceGroupName')]",
+      "dependsOn": ["[subscriptionResourceId('Microsoft.Authorization/policySetDefinitions', variables('definitionPrefix'))]"],
+      "properties": {
+        "mode": "Incremental",
+        "expressionEvaluationOptions": {"scope": "inner"},
+        "parameters": {
+          "policySetId": {
+            "value": "[subscriptionResourceId('Microsoft.Authorization/policySetDefinitions', variables('definitionPrefix'))]"
+          },
+          "location": {"value": "[deployment().location]"},
+          "confirmLicenseEntitlement": {"value": "[parameters('confirmLicenseEntitlement')]"}
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "policySetId": {"type": "string"},
+            "location": {"type": "string"},
+            "confirmLicenseEntitlement": {"type": "bool", "allowedValues": [true]}
+          },
+          "variables": {
+            "assignmentName": "arc-win-benefits",
+            "assignmentId": "[resourceId('Microsoft.Authorization/policyAssignments', variables('assignmentName'))]",
+            "roleId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'cd570a14-e51a-42ad-bac8-bafd67325302')]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Authorization/policyAssignments",
+              "apiVersion": "2024-04-01",
+              "name": "[variables('assignmentName')]",
+              "location": "[parameters('location')]",
+              "identity": {"type": "SystemAssigned"},
+              "properties": {
+                "displayName": "Arc Windows Server benefits and ESU checks",
+                "policyDefinitionId": "[parameters('policySetId')]",
+                "enforcementMode": "Default",
+                "metadata": {"licenseEntitlementConfirmed": "[parameters('confirmLicenseEntitlement')]"},
+                "nonComplianceMessages": [
+                  {"policyDefinitionReferenceId": "benefits", "message": "Eligible server needs benefits attestation or purchased Server 2016 ESU linkage. Run benefits remediation for existing servers."},
+                  {"policyDefinitionReferenceId": "readiness", "message": "Check Windows activation, Arc connectivity, agent 1.47 minimum, and region availability."},
+                  {"policyDefinitionReferenceId": "esu", "message": "Check agent 1.62, assigned activated ESU license, and active key state. ESU linking runs only when an existing license ID is supplied. This audit does not block the Azure benefits checkbox or prove commercial licensing coverage."}
+                ]
+              }
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "name": "[guid(variables('assignmentId'), variables('roleId'))]",
+              "dependsOn": ["[variables('assignmentId')]"],
+              "properties": {
+                "roleDefinitionId": "[variables('roleId')]",
+                "principalId": "[reference(variables('assignmentId'), '2024-04-01', 'Full').identity.principalId]",
+                "principalType": "ServicePrincipal"
+              }
+            },
+            {
+              "type": "Microsoft.PolicyInsights/remediations",
+              "apiVersion": "2021-10-01",
+              "name": "arc-win-benefits-checkbox-v3",
+              "dependsOn": [
+                "[resourceId('Microsoft.Authorization/roleAssignments', guid(variables('assignmentId'), variables('roleId')))]"
+              ],
+              "properties": {
+                "policyAssignmentId": "[variables('assignmentId')]",
+                "policyDefinitionReferenceId": "benefits",
+                "resourceDiscoveryMode": "ReEvaluateCompliance",
+                "resourceCount": 50000,
+                "parallelDeployments": 10
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "policyAssignmentId": {"type": "string", "value": "[variables('assignmentId')]"},
+    "remediationId": {
+      "type": "string",
+      "value": "[extensionResourceId(variables('scopeId'), 'Microsoft.PolicyInsights/remediations', 'arc-win-benefits-checkbox-v3')]"
+    }
+  }
+}

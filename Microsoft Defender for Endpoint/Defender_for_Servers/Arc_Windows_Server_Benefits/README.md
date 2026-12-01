@@ -6,6 +6,15 @@ Checks **Activate Azure benefits** for eligible Arc connected Windows Server 201
 
 Download `azuredeploy.json` and open its folder in Azure PowerShell. Use subscription Owner or equivalent permissions. The deployment automatically creates or reuses its own policy identity.
 
+For Cloud Shell, select **PowerShell**, not Bash, and upload `azuredeploy.json`. Confirm the uploaded file:
+
+```powershell
+Set-Location $HOME
+Get-Item .\azuredeploy.json
+```
+
+Run the deployment script below from that folder. `-TemplateFile ".\azuredeploy.json"` means the JSON file in your current folder. This is Azure PowerShell, not Azure CLI.
+
 Fill in the subscription and resource group. Change the cloud and region for Government Virginia:
 
 ```powershell

@@ -2,7 +2,6 @@
 // Summarizes recorded keyboard, mouse, HID and USB connections, not current attachment.
 // Replace TargetDevice with a short device name or FQDN. Use "" for all endpoints.
 // Lookback searches available retained telemetry only.
-// TimeGenerated is for Sentinel Log Analytics. Remove that filter for Defender Advanced Hunting.
 let Lookback = 730d;
 let TargetDevice = "xxxxxx"; // Put target device name here.
 DeviceEvents

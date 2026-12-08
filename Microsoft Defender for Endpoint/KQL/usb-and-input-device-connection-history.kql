@@ -1,0 +1,23 @@
+// USB and Input Device Connection History
+// Summarizes recorded keyboard, mouse, HID and USB connections, not current attachment.
+// Replace TargetDevice with a short device name or FQDN. Use "" for all endpoints.
+// Lookback searches available retained telemetry only.
+// TimeGenerated is for Sentinel Log Analytics. Remove that filter for Defender Advanced Hunting.
+let Lookback = 730d;
+let TargetDevice = "xxxxxx"; // Put target device name here.
+DeviceEvents
+| where TimeGenerated > ago(Lookback)
+| where Timestamp > ago(Lookback)
+| where isempty(TargetDevice) or DeviceName =~ TargetDevice or DeviceName startswith strcat(TargetDevice, ".")
+| where ActionType =~ "PnpDeviceConnected"
+| extend Pnp = parse_json(AdditionalFields)
+| extend PnpDeviceId = tostring(Pnp.DeviceId), ClassName = tostring(Pnp.ClassName), ClassId = tostring(Pnp.ClassId), Description = tostring(Pnp.DeviceDescription), VendorIds = tostring(Pnp.VendorIds)
+| where ClassName in~ ("Keyboard", "Mouse", "HIDClass", "USB", "USBDevice")
+| extend ReceiverPair = toupper(coalesce(
+    extract(@"(?i)\bVID_[0-9a-f]{4}&PID_[0-9a-f]{4}\b", 0, PnpDeviceId),
+    extract(@"(?i)\bVID_[0-9a-f]{4}&PID_[0-9a-f]{4}\b", 0, VendorIds)))
+| summarize FirstSeen = min(Timestamp), arg_max(Timestamp, DeviceName, VendorIds), ConnectionEvents = count()
+    by DeviceId, PnpDeviceId, ClassName, ClassId, Description, ReceiverPair
+| extend VID = substring(ReceiverPair, 4, 4), PID = substring(ReceiverPair, 13, 4), IdentifierStatus = iff(isempty(ReceiverPair), "No USB VID/PID pair in payload", "Observed hardware pair")
+| project LastSeen = Timestamp, FirstSeen, DeviceName, EndpointDeviceId = DeviceId, ClassName, ClassId, Description, VID, PID, ReceiverPair, IdentifierStatus, PnpDeviceId, VendorIds, ConnectionEvents
+| order by LastSeen desc

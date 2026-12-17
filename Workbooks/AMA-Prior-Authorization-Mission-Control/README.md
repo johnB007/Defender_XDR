@@ -63,17 +63,23 @@ The workbook reads one Log Analytics workspace. Each source below needs a diagno
 
 ## Customize before first use
 
-This copy was published from a working lab. Names that were specific to the lab were replaced with neutral ones, so update these to match your resources. Use Edit, then Advanced Editor, and replace the values in the queries.
+This copy was published from a working lab. Every lab specific name, subscription, workspace and identity was replaced with a placeholder, so update these to match your resources. Use Edit, then Advanced Editor, and replace the values in the queries.
 
 | Placeholder in the queries | Replace with |
 |---|---|
-| `FUNC-AMA-INTAKE` | Name of your intake Function App |
-| `stamaintake`, `STAMAINTAKE` | Name of your case storage account |
-| `la-ama-mailbox`, `la-ama-cleanfile`, `la-ama-postcard`, `la-ama-sendemails` | Names of your Logic Apps |
-| `AMA-LAB-FOUNDRY`, `SRCH-AMA`, `FHIRAMA`, `KV-AMA`, `APPI-AMA-OBSERVABILITY`, `PLAN-AMA`, `LA-AMA` | Names of your Foundry, AI Search, FHIR, Key Vault, Application Insights, App Service plan and Logic App resources |
+| `your-intake-function` | Name of your intake Function App |
+| `yourcasestorage` | Name of your case storage account |
+| `your-intake-mailbox` | Alias of your shared intake mailbox |
+| `your-logicapp-mailbox`, `your-logicapp-cleanfile`, `your-logicapp-postcard`, `your-logicapp-sendemails` | Names of your four Logic Apps |
+| `your-logicapp` | A prefix shared by your Logic App names |
+| `your-foundry-resource`, `your-search-service`, `your-fhir-service`, `your-key-vault`, `your-app-insights`, `your-app-service-plan` | Names of your Foundry, AI Search, FHIR, Key Vault, Application Insights and App Service plan resources |
+| `your-resource-group` | Resource group of the intake Function App |
+| `00000000-0000-0000-0000-000000000000` | Your subscription ID (the Deploy to Azure template fills this in) |
 | `00000000-0000-0000-0000-00000000a001` | Object ID of the hosted Evidence Assembler identity |
 | `00000000-0000-0000-0000-00000000a002` | Object ID of the Function identity (Orchestrator and Drafter) |
 | `00000000-0000-0000-0000-00000000a003` | Object ID of the operator account used for tests |
+| `AMA scanner`, `AMA storage`, `AMA intake` | Display names of your Sentinel analytic rules for the scanner, storage and intake |
+| `AMA` (custom metric namespace) | The namespace your Function publishes custom metrics to |
 
 Cost parameters (`PriceIn`, `PriceOut`, `CuPer1000`, `FixedMonthly`) hold assumptions, not billed amounts. Confirm them against the current price sheet before quoting any cost. The expedited case references in `ExpeditedCases` are synthetic.
 
